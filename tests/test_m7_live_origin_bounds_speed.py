@@ -717,7 +717,8 @@ def test_index_html_contains_live_origin_and_preset_ui():
         response = client.get("/")
         assert response.status_code == 200
         html = response.text
-        assert "🔴 实时写字进度" in html
+        assert "实时写字进度" in html
+        assert 'id="liveStrip"' in html
         assert 'id="pageOrigin"' in html
         assert "top_right" in html
         assert "右上角 (top_right)" in html

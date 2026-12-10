@@ -322,16 +322,27 @@ def test_home_page_places_axis_controls_in_machine_settings():
     assert response.status_code == 200
     html = response.text
 
+    # 轴向映射与默认参数收在上边栏「机器设置」弹出层里，不再占设备页正文。
+    pop_start = html.index('id="machinePop"')
+    pop_end = html.index('id="themeToggle"', pop_start)
+    pop_block = html[pop_start:pop_end]
+    for element_id in (
+        "flipX", "flipY", "swapXY", "pageOrigin", "originReference",
+        "axisHint", "saveProfile", "machinePopClose",
+    ):
+        assert f'id="{element_id}"' in pop_block, element_id
+    assert "机器设置" in pop_block
+    assert html.count('id="flipX"') == 1
+
+    # 弹层由工具栏按钮触发，且不在设备控制台面板内部。
+    assert 'id="btnMachine"' in html[:pop_start]
     device_start = html.index('id="devicePanel"')
-    device_end = html.index("</section>", device_start)
-    device_block = html[device_start:device_end]
-    for element_id in ("flipX", "flipY", "swapXY", "axisHint", "saveProfile"):
-        assert f'id="{element_id}"' in device_block, element_id
-    assert "机器设置（轴向映射与默认参数）" in device_block
+    assert device_start > pop_end
 
     # The old left-hand conversion panel no longer owns the checkboxes; it only
-    # keeps a read-only shortcut bar that scrolls down to the machine settings.
-    left_block = html[:device_start]
+    # keeps a read-only shortcut bar that opens the popover.
+    main_start = html.index("<main")
+    left_block = html[main_start:device_start]
     assert 'id="flipX"' not in left_block
     assert 'id="axisHintLeft"' in left_block
 

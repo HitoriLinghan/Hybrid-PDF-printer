@@ -3588,7 +3588,7 @@ _WEB_HTML = r"""<!DOCTYPE html>
   --font-sans:"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",system-ui,sans-serif;
   --font-mono:ui-monospace,"Cascadia Mono",Consolas,"SF Mono",Menlo,monospace;
 
-  --fs-11:11px; --fs-12:12px; --fs-13:13px; --fs-15:15px; --fs-18:18px; --fs-22:22px;
+  --fs-11:12px; --fs-12:12px; --fs-13:13px; --fs-15:15px; --fs-18:18px; --fs-22:22px;
 
   --r-1:5px; --r-2:7px; --r-3:9px; --r-pill:999px;
   --ctl-h:30px;
@@ -3645,6 +3645,8 @@ _WEB_HTML = r"""<!DOCTYPE html>
 :root[data-theme="dark"] .dev-wait{background:rgba(240,178,90,.12);border-color:rgba(240,178,90,.34);color:#F5C877}
 :root[data-theme="dark"] .paper-stage,
 :root[data-theme="dark"] .live-canvas-box{background:#fff}
+:root[data-theme="dark"] .btn.danger{background:#C0392B;border-color:#C0392B;color:#fff}
+:root[data-theme="dark"] .btn.danger:hover{background:#D0453A;border-color:#D0453A}
 :root[data-theme="dark"] .btn.primary{background:#3D68E0;border-color:#3D68E0;color:#fff}
 :root[data-theme="dark"] .btn.primary:hover{background:#456FE4;border-color:#456FE4}
 
@@ -4089,7 +4091,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
 .jogpad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:6px;margin-top:8px}
 .jogpad .btn{height:44px;min-height:44px;padding:0;gap:1px;font-size:14px;font-weight:600;letter-spacing:.2px;
   font-variant-numeric:tabular-nums;border-radius:var(--r-2)}
-.jogpad .btn span{font-size:11px;font-weight:600;color:var(--color-muted);line-height:1}
+.jogpad .btn span{font-size:var(--fs-11);font-weight:600;color:var(--color-muted);line-height:1}
 .jogpad .btn:hover span{color:var(--color-primary)}
 .jogpad .btn:active{transform:translateY(1px)}
 .jogpad .jog[data-jog="x+"]{grid-area:1/1}
@@ -4125,14 +4127,14 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
 .progressbar{height:5px;border-radius:99px;background:var(--color-surface-3);overflow:hidden}
 .progressbar>div{height:100%;width:0;border-radius:99px;background:var(--color-primary);transition:width .2s var(--ease)}
 .progressmeta{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-11);color:var(--color-muted);margin-top:5px}
-.devcmdline{font-family:var(--font-mono);font-size:11px;background:#0F172A;color:#D6E4FF;padding:7px 9px;
+.devcmdline{font-family:var(--font-mono);font-size:var(--fs-11);background:#0F172A;color:#D6E4FF;padding:7px 9px;
   border-radius:var(--r-1);margin-top:8px;min-height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .waitbanner{display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
   background:#FFF7E8;border:1px solid #F3D19A;border-radius:var(--r-2);padding:9px 11px;margin-top:10px}
 .waitbanner.on{display:flex}
 .waitbanner b{font-size:var(--fs-11);color:#8A4B00;line-height:1.55;font-weight:500}
 .devlog{height:210px;overflow:auto;background:#0F172A;border-radius:var(--r-2);padding:8px 10px;
-  font-family:var(--font-mono);font-size:11px;line-height:1.7;color:#C9D6EA}
+  font-family:var(--font-mono);font-size:var(--fs-11);line-height:1.7;color:#C9D6EA}
 .devlog .ln{white-space:pre-wrap;word-break:break-all}
 .devlog .tx{color:#7FC4FF}
 .devlog .rx{color:#9FE6B8}
@@ -4152,7 +4154,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   display:flex;justify-content:center;align-items:flex-start;padding:10px}
 .live-canvas-box canvas{display:block;border:1px solid var(--color-line-strong);border-radius:2px;
   box-shadow:var(--shadow-md);background:#fff;max-width:100%}
-.live-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#9FB6D8;padding:0 4px}
+.live-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:var(--fs-11);color:#9FB6D8;padding:0 4px}
 .live-legend i{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}
 .live-msg{color:#C9D7F1;font-size:var(--fs-11);padding:9px;background:#101F35;border-radius:var(--r-1)}
 
@@ -4248,6 +4250,492 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   .app:has(#viewDevice:not([hidden])) .devgrid > .devcol{height:auto;min-height:0;overflow:visible}
   .app:has(#viewDevice:not([hidden])) .devbtns{grid-template-columns:1fr}
 }
+
+/* 矮窗（<790 高，如 1366x768）：设备页整页滚动，列不再被裁 */
+@media (max-height:790px){
+  .app:has(#viewDevice:not([hidden])){height:auto;min-height:calc(100vh - 26px);overflow:visible}
+  .app:has(#viewDevice:not([hidden])) .view-device{overflow:visible}
+  .app:has(#viewDevice:not([hidden])) #devicePanel{flex:none;min-height:0}
+  .app:has(#viewDevice:not([hidden])) #devicePanel > .devgrid{flex:none;height:auto;overflow:visible;grid-template-rows:auto}
+  .app:has(#viewDevice:not([hidden])) .devgrid > .devcol{height:auto;min-height:0;overflow:visible}
+}
+
+/* ===== 第 3 轮：设备页整合实时进度 + 机器设置弹层 + 悬浮控制条 + 点动十字 ===== */
+
+/* 设备页三列：串口+点动 | 发送+日志 | 实时调速 */
+.devgrid{grid-template-columns:minmax(0,304px) minmax(0,1fr) minmax(0,318px);grid-template-rows:minmax(0,1fr)}
+.devgrid .devbtns{margin-top:8px}
+
+/* 点动十字：3×3 中间留空，Z 轴独占右侧一列 */
+.jogpad{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,.86fr);grid-template-rows:repeat(3,40px);gap:6px}
+.jogpad .btn{height:40px;min-height:40px;font-size:13px}
+.jogpad .jog[data-jog="y-"]{grid-area:1/2}
+.jogpad .jog[data-jog="x-"]{grid-area:2/1}
+.jogpad .jog[data-jog="x+"]{grid-area:2/3}
+.jogpad .jog[data-jog="y+"]{grid-area:3/2}
+.jog-center{font-size:var(--fs-12);grid-area:2/2;display:grid;place-items:center;border:1px dashed var(--color-line-strong);border-radius:var(--r-1);color:var(--color-faint);letter-spacing:.1em;user-select:none}
+.jog-z{grid-column:4;grid-row:1/span 3;display:flex;flex-direction:column;justify-content:center;gap:6px;padding-left:6px;border-left:1px solid var(--color-line)}
+.jog-z .btn{flex:0 0 40px}
+
+/* 机器设置弹出层 */
+.tb-item{position:relative;display:flex}
+.popover{position:absolute;top:calc(100% + 8px);right:0;width:min(468px,calc(100vw - 32px));max-height:calc(100vh - 132px);overflow:auto;
+  background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--r-3);box-shadow:var(--shadow-lg);padding:12px;z-index:50}
+.pop-head{display:flex;align-items:center;gap:8px;padding-bottom:9px;margin-bottom:10px;border-bottom:1px solid var(--color-line)}
+.pop-head b{font-size:var(--fs-13);font-weight:700}
+.pop-sub{font-size:var(--fs-11);color:var(--color-muted)}
+.pop-head .btn{margin-left:auto}
+.pop-body .machsettings{margin:0}
+.pop-body .machsettings .grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* 底部实时写字进度条 */
+.live-strip{flex:0 0 auto;margin:0 14px 14px;border:1px solid var(--color-line);border-radius:var(--r-3);
+  background:var(--color-surface);display:flex;flex-direction:column;overflow:hidden}
+.live-strip-head{display:flex;align-items:center;gap:8px;height:42px;flex:0 0 42px;padding:0 12px}
+.live-strip-head b{font-size:var(--fs-12);font-weight:700}
+.live-strip-msg{font-size:var(--fs-11);color:var(--color-muted)}
+.live-strip-hint{margin-left:auto;font-size:var(--fs-11);color:var(--color-faint)}
+.live-strip-head .live-dot{width:8px;height:8px;border-radius:50%;background:var(--color-line-strong);flex:0 0 auto}
+.live-strip.open .live-dot{background:var(--color-danger);box-shadow:0 0 0 3px rgba(199,58,42,.14)}
+.live-strip-body{flex:0 0 270px;min-height:0;display:flex;padding:0 10px 10px}
+.live-strip .live-wrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 264px;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:10px;border-radius:var(--r-2)}
+.live-strip .live-hud{grid-column:1/-1}
+.live-strip .live-canvas-box{grid-column:1;grid-row:2/4;min-height:0}
+.live-strip .live-legend{grid-column:2;grid-row:2;flex-direction:column;align-items:flex-start;gap:5px;align-content:flex-start}
+.live-strip .live-msg{grid-column:2;grid-row:3}
+
+/* 悬浮控制条 */
+.float-pad{position:fixed;right:24px;bottom:48px;z-index:60;width:198px;background:var(--color-surface);
+  border:1px solid var(--color-line);border-radius:var(--r-3);box-shadow:var(--shadow-lg);user-select:none;touch-action:none}
+.float-pad.dragging{box-shadow:var(--shadow-lg),0 0 0 3px var(--color-primary-soft);cursor:grabbing}
+.fp-head{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-bottom:1px solid var(--color-line);
+  color:var(--color-muted);font-size:var(--fs-11);font-weight:600;letter-spacing:.04em;cursor:grab}
+.fp-head svg{width:13px;height:13px;flex:0 0 auto;color:var(--color-faint)}
+.float-pad.dragging .fp-head{cursor:grabbing}
+.fp-row{display:grid;grid-template-columns:1.16fr 1fr 1fr;gap:6px;padding:8px}
+.fp-row .btn{height:32px;padding:0 6px;font-size:var(--fs-12)}
+.fp-row .btn:disabled{opacity:.45}
+
+:root[data-theme="dark"] .float-pad{background:var(--color-surface);border-color:var(--color-line-strong)}
+:root[data-theme="dark"] .popover{background:var(--color-surface);border-color:var(--color-line-strong)}
+:root[data-theme="dark"] .live-strip{background:var(--color-surface)}
+:root[data-theme="dark"] .jog-center{border-color:#33415A;color:#7F8FA8}
+
+
+.live-strip-body[hidden]{display:none}
+/* 设备三列紧凑化：点动命令两列排、卡片内边距收紧 */
+#devicePanel .devbtns{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#devicePanel .devbtns .btn{height:auto;min-height:28px;padding-top:5px;padding-bottom:5px;line-height:1.3}
+#devicePanel .devcol{padding:12px}
+#devicePanel .devcol h3{margin:2px 0 8px}
+#devicePanel .devcol .hint{margin-top:6px}
+
+/* 设备页折叠区（笔与原点命令） */
+#devicePanel .dev-more{border:1px solid var(--color-line);border-radius:var(--r-2);background:var(--color-surface-2);margin-top:8px}
+#devicePanel .dev-more summary{cursor:pointer;list-style:none;padding:7px 10px;font-size:var(--fs-12);font-weight:700;color:var(--color-muted)}
+#devicePanel .dev-more summary::-webkit-details-marker{display:none}
+#devicePanel .dev-more summary::before{content:"▸";display:inline-block;margin-right:6px;transition:transform var(--dur) var(--ease)}
+#devicePanel .dev-more[open] summary::before{transform:rotate(90deg)}
+#devicePanel .dev-more[open] summary{border-bottom:1px solid var(--color-line)}
+#devicePanel .dev-more .devbtns{padding:8px;margin-top:0}
+
+/* 设备页高度链：面板不撑高，三列各自内部滚动，实时条固定在下 */
+#viewDevice{min-height:0}
+#devicePanel{flex:1 1 auto;min-height:0;overflow:hidden}
+#devicePanel > .devgrid{flex:1 1 0;height:auto;min-height:0;overflow:hidden}
+#devicePanel .devgrid > .devcol{min-height:0;overflow:auto}
+#devicePanel .live-strip{flex:0 0 auto}
+
+/* 实时进度条内画布按高度自适应（避免内层滚动条） */
+.live-strip-body{flex:0 0 300px}
+.live-strip .live-canvas-box{overflow:hidden;align-items:center}
+.live-strip .live-canvas-box canvas{max-height:100%;max-width:100%;width:auto;height:auto}
+
+@media (max-width:1120px){
+  .devgrid{grid-template-columns:1fr}
+  .live-strip-body{flex:0 0 auto;height:300px}
+  .live-strip .live-wrap{grid-template-columns:1fr;grid-template-rows:auto minmax(180px,1fr) auto auto}
+  .live-strip .live-canvas-box{grid-column:1;grid-row:2}
+  .live-strip .live-legend{grid-column:1;grid-row:3;flex-direction:row;flex-wrap:wrap;column-gap:12px}
+  .live-strip .live-msg{grid-column:1;grid-row:4}
+}
+
+/* ===== 第 4 轮：设备页三栏（串口点动 | 发送与命令 | 常驻实时进度）+ 调速弹层 ===== */
+.devgrid{grid-template-columns:minmax(0,330px) minmax(0,1fr) minmax(0,352px)}
+#devicePanel .devbtns{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#devicePanel .devcol > h3 .live-strip-hint{margin-left:auto;font-weight:400;font-size:var(--fs-11);color:var(--color-muted)}
+.pop-body .speedgrid{grid-template-columns:1fr 1fr}
+.pop-body .presetbar{flex-wrap:wrap;gap:6px}
+.pop-body .speed-actions{flex-wrap:wrap;gap:6px}
+.pop-body .speed-live{margin-top:8px}
+.pop-body .speed-live + .hint{margin-top:6px}
+.live-col{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.live-col > h3{flex:0 0 auto;display:flex;align-items:center;gap:6px}
+.live-col .live-strip-msg{flex:0 0 auto;font-size:var(--fs-12);color:var(--color-muted);margin:2px 0 8px}
+.live-col #liveBox{flex:1 1 auto;min-height:0;display:block;overflow:hidden}
+.live-col .live-wrap{height:100%;display:flex;flex-direction:column;min-height:0}
+.live-col .live-canvas-box{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
+.live-col .live-canvas-box canvas{max-height:100%;max-width:100%;width:auto;height:auto}
+/* 设备页第一列高度微调：串口 + 点动对零必须一屏全展示 */
+#devicePanel > .devcol:first-child h3{margin:12px 0 8px}
+#devicePanel > .devcol:first-child .grid2{gap:6px 8px}
+#devicePanel > .devcol:first-child .row{gap:6px}
+#devicePanel .jogpad{grid-template-rows:repeat(2,34px);gap:5px}
+#devicePanel .jogpad .btn{height:34px;font-size:var(--fs-14)}
+
+/* ===== 第 4 轮：预览窗格回归 A4 比例（右侧信息栏 + 中间纸面） ===== */
+.paper-stage{max-width:100%;max-height:100%}
+@media (min-width:1200px){
+  #content[style*="display: block"],#content[style*="display:block"]{display:grid!important;grid-template-columns:minmax(0,1fr) 300px;column-gap:14px;align-items:start;padding:0 14px 10px}
+  #viewbox{grid-column:1;grid-row:1/span 8;height:100%;min-height:0;padding:8px 0 0;overflow:hidden}
+  #pagebar,#viewTabs,#scaleBar,#elemPanel,#statgrid,#pageActions{grid-column:2;width:auto;margin:0;padding-left:0;padding-right:0}
+  #pagebar{padding-top:6px;border-bottom:1px solid var(--color-line)}
+  #viewTabs,#scaleBar{margin-top:4px}
+  #elemPanel{max-height:190px;overflow:auto}
+  #statgrid{height:auto;flex:0 0 auto;flex-wrap:wrap;gap:2px 10px;align-content:flex-start;padding:6px 0}
+  #pageActions{height:auto;flex:0 0 auto;flex-wrap:wrap;gap:6px;padding:6px 0}
+}
+@media(max-width:1080px){
+  .workspace{grid-template-columns:1fr;overflow:visible}
+  .app{height:auto;min-height:calc(100vh - 26px);overflow:visible}
+  .form{display:flex;max-height:44vh;border-right:0;border-bottom:1px solid var(--color-line)}
+  .results{min-height:460px}
+}
+@media (min-width:1200px){
+  #statgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 10px;align-items:center}
+  #statgrid .stat{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #pageActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+}
+@media (min-width:1200px){
+  #statgrid .stat{min-width:0;padding:2px 8px;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  #statgrid .stat .v{overflow:hidden;text-overflow:ellipsis}
+}
+
+/* ===== 第 5 轮：实时调速回到设备页（发送控制右侧），四栏 ===== */
+.devgrid{grid-template-columns:minmax(0,318px) minmax(0,1fr) minmax(0,252px) minmax(0,296px)}
+#devicePanel .speed-col{display:flex;flex-direction:column;gap:8px;overflow:hidden}
+#devicePanel .speed-col > h3{margin:0 0 2px}
+#devicePanel .speed-col #btnSpeed,#devicePanel .speed-col .pop-head,#devicePanel .speed-col #speedPopClose{display:none}
+#devicePanel .speed-col .popover{position:static;display:block!important;border:0;box-shadow:none;padding:0;background:none;width:auto;max-width:none}
+#devicePanel .speed-col .speedgrid{grid-template-columns:1fr 1fr;gap:6px 8px}
+#devicePanel .speed-col .presetbar{display:flex;flex-wrap:wrap;gap:4px}
+#devicePanel .speed-col .presetbar .btn{height:24px;font-size:11px;padding:0 6px}
+#devicePanel .speed-col .speed-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#devicePanel .speed-col .speed-actions .btn{height:26px;font-size:11px;padding:0 4px}
+#devicePanel .speed-col .speed-actions .btn.primary{grid-column:1/-1}
+#devicePanel .speed-col .speed-live{font-size:11px;line-height:1.4;color:var(--color-muted)}
+#devicePanel .speed-col .hint{font-size:11px;line-height:1.35}
+
+/* ===== 设计检查 28 项：截断 / 重叠 / 对比度 / 点击区 ===== */
+#scaleBar .btn{height:24px;min-height:24px}
+.bgrow{flex-wrap:wrap}
+.bgrow .btn,.bgmodebar .btn{height:auto;min-height:26px;white-space:normal;line-height:1.3;padding-top:4px;padding-bottom:4px}
+.bggrid label,.bggrid .f{white-space:normal;line-height:1.3}
+#statgrid .stat{display:block;min-width:0}
+#statgrid{max-height:200px;overflow:auto}
+#elemBatchBar{flex-wrap:wrap;gap:4px 6px}
+#elemBatchBar span,#elemBatchBar .k,#elemBatchBar .v{white-space:normal;line-height:1.35}
+#step1,#step2,#step3,#step4,#step5{overflow:auto;min-height:0}
+:root[data-theme="dark"] #msg{color:#5FE3AE}
+:root[data-theme="dark"] #pageTabs .tab.active{background:#3D68E0;border-color:#3D68E0;color:#fff}
+:root[data-theme="dark"] #elemBatchBar span{color:#C9D6E8}
+:root[data-theme="dark"] #axisHintLeft,:root[data-theme="dark"] #axisHintLeft span{color:#8FB0FF}
+:root[data-theme="dark"] #viewTabs .viewtab{color:#B7C6DD}
+:root[data-theme="dark"] #viewTabs .viewtab.active{color:#fff;background:#2C4C86;border-color:#2C4C86}
+/* 第 5 轮修正：字号 ≥12px、窄屏回落单列、命令按钮不折行 */
+#devicePanel .speed-col .hint,#devicePanel .speed-col .speed-live{font-size:var(--fs-12)}
+#devicePanel .speed-col .presetbar .btn,#devicePanel .speed-col .speed-actions .btn{font-size:var(--fs-12)}
+#devicePanel .speed-col .presetbar .btn{height:26px}
+#devicePanel .speed-col .speed-actions .btn{height:28px}
+#devicePanel .devbtns{grid-template-columns:repeat(2,minmax(0,1fr))}
+#devicePanel .devbtns .btn{white-space:nowrap;font-size:var(--fs-12);padding-left:6px;padding-right:6px}
+#devicePanel .devsend .btn,#devicePanel #devOpenLive,#devicePanel #devProgressText{white-space:nowrap}
+@media(max-width:1080px){
+  .devgrid{grid-template-columns:1fr}
+  #devicePanel .devcol{overflow:visible}
+}
+
+/* ===== 第 6 轮：结果区不裁切、统计卡不重叠 ===== */
+#pageBadges{flex-wrap:wrap;overflow:visible;row-gap:4px}
+#pageBadges .badge{max-width:none;white-space:normal;overflow:visible;text-overflow:clip;flex:0 0 auto}
+#viewTabs{flex-wrap:wrap;overflow:visible;row-gap:4px}
+#viewTabs .viewtab{white-space:nowrap;flex:0 0 auto}
+#scaleBar{flex-wrap:wrap;overflow:visible;row-gap:4px}
+#scaleBar .btn{min-width:46px;white-space:nowrap}
+#statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));grid-auto-rows:min-content;align-content:start;gap:6px 10px;overflow:auto;max-height:212px;padding-right:2px}
+#statgrid .stat{display:flex;flex-direction:column;gap:1px;min-width:0;overflow:hidden;padding:4px 6px;border-radius:6px}
+#statgrid .stat .k,#statgrid .stat .v{min-width:0;overflow-wrap:anywhere;word-break:break-word;line-height:1.3;white-space:normal}
+#elemBatchBar{flex-wrap:wrap;overflow:visible;row-gap:4px}
+#elemBatchBar > span{white-space:normal;overflow:visible}
+:root[data-theme="dark"] #elemBatchBar > span,:root[data-theme="dark"] #elemBatchBar .k{color:#C9D6E8}
+:root[data-theme="dark"] #elemBatchBar .v{color:#9FB2CC}
+
+/* 第 6 轮修正：右侧信息栏显式分行，编辑栏不再压住统计卡 */
+@media (min-width:1200px){
+  #content[style*="display: block"],#content[style*="display:block"]{grid-template-rows:auto auto auto auto auto auto;grid-auto-flow:row;row-gap:6px}
+  #viewbox{grid-column:1;grid-row:1/7}
+  #pagebar{grid-row:1}
+  #viewTabs{grid-row:2}
+  #scaleBar{grid-row:3}
+  #elemPanel{grid-row:4;position:static!important;max-height:none!important;overflow:visible!important}
+  #statgrid{grid-row:5;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;max-height:150px;overflow:auto;align-content:start}
+  #statgrid .stat{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0;overflow:hidden;padding:2px 8px}
+  #statgrid .stat .k{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #statgrid .stat .v{flex:0 0 auto;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+  #pageActions{grid-row:6}
+}
+
+/* 第 7 轮：设备页四模块等宽 */
+.devgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+#devicePanel .devsend .btn,#devicePanel #devOpenLive,#devicePanel #devProgressText{white-space:normal;line-height:1.25;min-height:28px}
+#devicePanel .speed-col .speed-actions .btn,#devicePanel .speed-col .presetbar .btn{white-space:normal;height:auto;min-height:26px;line-height:1.2;text-align:center}
+/* 第 7 轮：批量缩放栏文字改用类，随主题换色（原先写死 inline #24508f / #5b7195） */
+#elemBatchBar .batch-k{color:#24508f}
+#elemBatchBar .batch-v{color:#5b7195}
+:root[data-theme="dark"] #elemBatchBar .batch-k{color:#C9D6E8}
+:root[data-theme="dark"] #elemBatchBar .batch-v{color:#A8BAD2}
+
+/* ===== 第 8 轮：仿真参数调节 UI 收进右侧边栏 ===== */
+@media (min-width:1200px){
+  #content[style*="display: block"],#content[style*="display:block"]{grid-template-columns:minmax(0,1fr) 326px;column-gap:0;padding:0 0 8px}
+  #viewbox{grid-column:1;grid-row:1;height:100%;min-height:0;padding:8px 12px 0;overflow:hidden}
+  .side-rail{grid-column:2;grid-row:1;height:100%;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:8px 12px 12px;border-left:1px solid var(--color-line);background:var(--color-surface)}
+  .side-rail > *{width:100%;margin:0;padding-left:0;padding-right:0;flex:0 0 auto}
+  .side-rail #pagebar{padding-top:2px}
+  .side-rail #elemPanel{border:1px solid var(--color-line);border-radius:10px;padding:8px;background:var(--color-surface-2)}
+  .side-rail #elemPanel .etrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center}
+  .side-rail #elemPanel .etinfo{grid-column:1/-1;flex:1 1 auto;font-size:var(--fs-11)}
+  .side-rail #elemPanel .etrow .btn{width:100%}
+  .side-rail #elemPanel .etrow .chk{min-height:26px;padding-left:2px}
+  .side-rail #elemBatchBar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:center}
+  .side-rail #elemBatchBar .batch-k,.side-rail #elemBatchBar .batch-v{grid-column:1/-1;margin:0}
+  .side-rail #elemBatchBar input{width:100%}
+  .side-rail #statgrid{max-height:none;overflow:visible;grid-template-columns:1fr}
+  .side-rail #pageActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .side-rail #scaleBar{margin-top:0}
+}
+@media (max-width:1199px){ .side-rail{padding:6px 14px;display:flex;flex-direction:column;gap:8px} }
+
+/* ===== 第 9 轮：网页缩放/窄视口时参数栏不挤扁，改为框内折叠 + 滚轮浏览 ===== */
+.side-rail{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.side-rail > *{flex:0 0 auto;min-width:0}
+.side-rail #elemPanel .etrow{grid-template-columns:repeat(auto-fit,minmax(132px,1fr))}
+.side-rail #elemPanel .etrow .btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-left:4px;padding-right:4px}
+.side-rail #elemBatchBar{grid-template-columns:repeat(auto-fit,minmax(62px,1fr))}
+.side-rail #elemBatchBar .btn{white-space:nowrap;min-width:0;padding-left:4px;padding-right:4px}
+.side-rail #elemPanel .etrow .chk{white-space:normal;line-height:1.25}
+@media (max-width:1199px){
+  #content[style*="display: block"],#content[style*="display:block"]{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto!important}
+  .side-rail{max-height:min(46vh,420px);margin:0 14px 10px;padding:8px 10px;border:1px solid var(--color-line);border-radius:10px;background:var(--color-surface);flex:0 0 auto;display:flex;flex-direction:column;gap:8px}
+  .side-rail #elemPanel .etrow{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+}
+
+/* 第 9 轮修正：参数栏按钮保底宽度，批量缩放按钮不缩字 */
+.side-rail #elemPanel .etrow .btn{min-width:68px;min-height:26px}
+.side-rail #elemBatchBar{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}
+.side-rail #elemBatchBar .btn{min-width:64px;min-height:24px}
+.side-rail #elemBatchBar #elemBatchScaleApply,.side-rail #elemBatchBar .chk{grid-column:1/-1}
+.side-rail #elemBatchBar #elemBatchScalePct{grid-column:span 2}
+
+/* 第 9 轮修正：边栏与纸面预览同高，铺满内容区 */
+@media (min-width:1200px){
+  #content[style*="display: block"],#content[style*="display:block"]{grid-template-rows:minmax(0,1fr)!important;align-items:stretch}
+  .side-rail{height:100%!important;align-self:stretch}
+}
+
+/* 第 9 轮修正：窄视口（≈160% 缩放）设备页不折行、不叠字 */
+#devicePanel .jogpad{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,34px)}
+#devicePanel .jog-z{min-width:0;display:flex;flex-direction:column;gap:5px}
+#devicePanel .jogpad .btn,#devicePanel .jog-z .btn{min-width:44px;min-height:34px;height:34px}
+#devicePanel .speed-col .hint,#devicePanel .speed-col .chk{position:static;margin:0}
+#devicePanel .speed-col .pop-body{display:flex;flex-direction:column;gap:6px;min-height:0}
+@media (max-width:900px){
+  #devicePanel .devsend{display:flex;flex-direction:column;gap:6px}
+  #devicePanel .devsend .btn{white-space:nowrap;text-align:left;min-height:26px}
+  #devicePanel #devProgressText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #devicePanel .devcol .grid2 label.f{white-space:nowrap}
+}
+
+/* 第 9 轮修正 2：调速字段网格分行，窄屏长按钮不折行 */
+#speedPop .pop-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+#speedPop .speedgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:min-content;gap:6px 8px;min-width:0}
+#speedPop .speedgrid > .presetbar,#speedPop .speedgrid > .speed-actions{grid-column:1/-1}
+#speedPop .presetbar{display:flex;flex-wrap:wrap;gap:4px}
+#speedPop .presetlabel{flex:0 0 100%}
+#speedPop .hint{grid-column:1/-1}
+@media (max-width:900px){
+  #devSendAll,#devSendCal,#devSpeedApply,#devSpeedReset,#devProgressText{white-space:nowrap}
+}
+
+/* 第 9 轮修正 3：窄屏调速按钮单行，长说明让位 */
+#devicePanel #devSpeedApply,#devicePanel #devSpeedReset,#devicePanel #devSendAll,#devicePanel #devSendCal,#devicePanel #devProgressText{white-space:nowrap}
+@media (max-width:1200px){
+  #devicePanel .speed-col #speedPop .pop-body > .hint{display:none}
+  #devicePanel .speed-col .speedgrid{grid-auto-rows:min-content}
+}
+
+/* 第 9 轮修正 4：调速面板在设备页为静态流式，绝不浮到别列上面 */
+#devicePanel #speedPop{position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:auto!important;max-width:none!important;transform:none!important}
+#devicePanel .speed-col .speedgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* 第 9 轮修正 5：单列堆叠时各列按内容增高，不再溢出压住下一列 */
+@media (max-width:1080px){
+  #devicePanel .devgrid{grid-template-columns:1fr;height:auto!important;min-height:0}
+  #devicePanel .devcol{height:auto!important;max-height:none!important;overflow:visible!important}
+  #devicePanel .devcol > *{min-width:0}
+}
+
+/* 第 9 轮修正 6：实时速度状态行允许换行，避免超长单行 */
+#devicePanel #devSpeedLive{white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.35}
+
+/* 第 9 轮修正 7：窄屏状态行限宽，主动折成两行 */
+@media (max-width:1200px){ #devicePanel #devSpeedLive{max-width:44ch} }
+
+/* ===== 第 10 轮：边栏内页签条/徽标不再裁切、参数栏不压缩放条 ===== */
+.side-rail > *{margin-top:0!important;margin-bottom:0!important}
+.side-rail #pagebar{height:auto!important;flex:0 0 auto!important;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:4px 0}
+.side-rail #pageTabs{width:100%;flex-wrap:wrap;gap:4px}
+.side-rail #pageBadges{margin-left:0;overflow:visible;flex-wrap:wrap;gap:4px;width:100%}
+.side-rail #pageBadges .badge{max-width:100%;height:auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.3}
+.side-rail #elemPanel{position:static!important;flex:0 0 auto;top:auto!important}
+.side-rail #scaleBar{flex-wrap:wrap;gap:4px}
+
+/* ===== 第 11 轮：左栏两个父级折叠（转换设置 / 预览与信息）；原右侧边栏并入左栏 ===== */
+.form-body > .step{display:block!important;padding:0 12px 10px;border:0;background:none}
+.form-body > .step + .step{border-top:1px dashed var(--color-line);padding-top:10px;margin-top:2px}
+.form-body > .step:first-of-type{padding-top:8px}
+.form-body.steps-hidden > .step{display:none!important}
+.acc-head{display:flex;align-items:center;gap:8px;width:100%;height:38px;margin:0;padding:0 12px;border:0;border-radius:0;
+  background:var(--color-surface-2);color:var(--color-text);font:600 13px/1 var(--font-sans);text-align:left;cursor:pointer}
+.acc-head:hover{background:var(--color-surface-3)}
+.acc-head .acc-sub{margin-left:auto;font-weight:400;font-size:var(--fs-11);color:var(--color-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc-head::before{content:"▾";flex:0 0 auto;width:10px;font-size:10px;color:var(--color-muted)}
+.acc-head:not(.on)::before{content:"▸"}
+.acc-head.on{border-bottom:1px solid var(--color-line)}
+#sideRail.acc-hidden{display:none}
+.form-body #sideRail{display:flex;flex-direction:column;gap:10px;height:auto;max-height:none;overflow:visible;
+  border:0;border-radius:0;padding:10px 12px 12px;background:none}
+.form-body #sideRail > *{width:100%;min-width:0;margin:0;padding-left:0;padding-right:0}
+#content{grid-template-columns:minmax(0,1fr)}
+.form-body #pageBadges .badge{font-size:var(--fs-11);padding:2px 7px}
+.form-body #statgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* 第 11 轮修正：左栏父级不被 flex 压缩 */
+.form-body > .step,.form-body > .acc-head,.form-body > #sideRail{flex:0 0 auto!important;min-height:0}
+.form-body{overflow-y:auto!important}
+
+/* 第 11 轮修正 2：步骤不再各自滚动（整栏滚动），机器设置浮层压住设备页 */
+.form-body > .step{max-height:none!important;overflow:visible!important;height:auto!important}
+.toolbar{position:relative;z-index:800}
+#tbMachineWrap{position:relative;z-index:810}
+#machinePop{z-index:820}
+
+/* 第 11 轮修正 3：背景图面板收起时内容真正隐藏，不再溢出压住生成按钮/预览信息 */
+#bgPanel{height:auto!important;max-height:none!important;overflow:visible!important}
+#bgPanel:not([open]) > .bgbody{display:none!important}
+#bgPanel[open] > .bgbody{display:block}
+
+/* 第 11 轮修正 4：窄屏堆叠时状态栏回到文档流末尾，避免盖住滚动内容 */
+@media (max-width:1180px){
+  .statusbar{position:static!important}
+  .app{height:auto!important;min-height:auto!important}
+}
+
+/* 第 11 轮修正 5：状态栏常驻文档流末尾（各面板自身滚动，不需要悬浮） */
+.statusbar{position:static!important}
+
+/* 第 12 轮：左栏内视图页签 / 缩放条换行后高度自适应，不再压到下一条 */
+#viewTabs{height:auto!important;flex:0 0 auto!important;min-height:34px;padding:4px 0;align-items:center}
+#viewTabs .viewtab{height:26px}
+#scaleBar{height:auto!important;flex:0 0 auto!important;min-height:34px;padding:2px 0}
+
+/* 第 13 轮：参数/预览区实测问题修正
+   1) 预览与信息整组移到左栏顶部（紧邻画布），转换设置在下
+   2) 页签条在左栏内高度自适应（3 页页签换行不再被裁）
+   3) 统计卡数值不再被 83px 的列宽裁掉
+   4) 组标题吸顶 */
+.form-body{display:flex;flex-direction:column}
+.form-body > #accPreviewHead{order:-4}
+.form-body > #sideRail{order:-3}
+.form-body > #accConvertHead{order:-2}
+.form-body > .step{order:-1}
+.acc-head{position:sticky;top:0;z-index:5;box-shadow:0 1px 0 var(--color-line)}
+#sideRail .pagebar,.form-body .pagebar{height:auto!important;flex:0 0 auto!important;flex-wrap:wrap;align-items:center;padding:4px 0;overflow:visible}
+#sideRail .pagebar .tabs{flex-wrap:wrap;gap:4px}
+.form-body #statgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.form-body #statgrid .stat{min-width:0;padding:6px 8px}
+.form-body #statgrid .stat .v{font-size:12px;line-height:1.3;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.form-body #statgrid .stat .k{font-size:var(--fs-11);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 第 13 轮修正：窄屏堆叠时左栏不再内部滚动（内容全部展开，随文档滚动），
+   避免被裁掉的内容与状态栏区域产生矩形相交 */
+@media (max-width:1180px){
+  .panel.form{height:auto!important;max-height:none!important}
+  .form-body{overflow:visible!important;max-height:none!important;height:auto!important}
+}
+
+/* 第 14 轮：左栏取消内部滚动（随文档滚动），彻底消除"内容滚出容器后压住标题栏/状态栏"的矩形相交；
+   徽标与统计卡改为高度自适应（不再按单行高度裁切） */
+.panel.form{height:auto!important;max-height:none!important;overflow:visible!important}
+.form-body{overflow:visible!important;max-height:none!important;height:auto!important}
+.workspace{align-items:flex-start}
+.acc-head{position:static!important;box-shadow:none}
+.form-body #pageBadges .badge{height:auto!important;min-height:22px;line-height:1.35;padding:2px 8px;display:inline-flex;align-items:center;white-space:normal;overflow:visible;max-width:100%}
+.form-body #statgrid .stat{height:auto!important;align-content:start;row-gap:2px}
+.form-body #statgrid .stat .v{white-space:normal}
+
+/* 第 14 轮修正：整页随内容增长（不再用视口高度裁切左栏），文档自身滚动 */
+.app{height:auto!important;min-height:100vh}
+.workspace{height:auto!important;overflow:visible!important;align-items:flex-start}
+.panel.results{min-height:596px;height:auto}
+
+/* 第 15 轮：整页滚动方案下把「预览与信息」提到左栏最上（画布不再沉到 1300px 处），设置在其下 */
+.form-body{display:flex;flex-direction:column}
+.form-body > #accPreviewHead{order:-6}
+.form-body > #sideRail{order:-5}
+.form-body > #accConvertHead{order:-4}
+
+/* ===== 第 16 轮：复选框文字不再被方框压住 + 预览滚轮缩放 ===== */
+.side-rail #elemPanel .etrow .chk,
+.side-rail #elemBatchBar .chk,
+.elemtoolbar .chk{padding-left:24px!important;padding-right:8px!important;min-height:26px;display:inline-flex;align-items:center}
+.side-rail #elemPanel .etrow .chk{justify-content:flex-start;white-space:nowrap}
+.side-rail #elemBatchBar .chk{justify-content:flex-start;white-space:nowrap}
+.vzoom-hint{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-11);color:var(--color-muted);white-space:nowrap}
+.vzoom-hint b{font-weight:600;color:var(--color-text);font-variant-numeric:tabular-nums}
+.viewbox.zoomed{align-items:flex-start;justify-content:flex-start;padding:12px}
+#content[style*="display: block"] #viewbox,#content[style*="display:block"] #viewbox,#viewbox.zoomed{overflow:auto!important}
+
+/* 第 16 轮修正：批量缩放栏里 input{width:100%} 把复选框也拉宽了（319px 的白色块压住文字），只让数字输入占满 */
+.side-rail #elemBatchBar input[type="checkbox"]{width:24px!important;height:24px!important;min-width:24px!important;
+  left:0!important;top:50%!important;transform:translateY(-50%)!important;margin:0!important}
+.side-rail #elemBatchBar input[type="number"]{width:100%}
+
+/* ===== 第 17 轮：整页可滚动（body 原本 overflow:hidden 把下方内容锁死）+ 模式切换吸附置顶 ===== */
+html,body{height:auto!important;overflow-y:auto!important;overflow-x:hidden!important}
+body{min-height:100vh}
+.app{overflow:visible!important;height:auto!important}
+.workspace{overflow:visible!important}
+.form-body > .modebar-top{order:-9;position:sticky;top:0;z-index:30;margin:0 0 2px;flex:0 0 auto;
+  background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--r-2);
+  box-shadow:0 4px 10px -6px rgba(15,23,42,.35)}
+.form-body > .modebar-top .modetab{height:30px}
+
+/* ===== 第 18 轮：滚动容器归到 html（body 也 auto 时 sticky 不生效） ===== */
+html{overflow-y:auto!important;overflow-x:hidden!important;height:auto!important}
+body{overflow:visible!important;height:auto!important;min-height:100vh}
+
+/* ===== 第 19 轮：PDF / 手动输入 整段切换；右侧预览随滚动保持可见 ===== */
+#stepText .sec{margin-top:0}
+#stepText textarea{min-height:170px}
+.panel.results{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}
+
+/* 第 19 轮修正：4604 行的 .form-body>.step{display:block!important} 会压过 inline style，
+   整段切换必须用同权重+!important 的类规则 */
+.form-body > #stepText{display:none!important}
+.form-body.text-mode > #stepText{display:block!important}
+.form-body.text-mode > #step1,
+.form-body.text-mode > #step4{display:none!important}
 </style>
 </head>
 <body>
@@ -4284,6 +4772,54 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   <div class="tb-right">
     <span class="pill" id="tbStatus"><span class="dot"></span>设备未连接</span>
     <button class="btn ghost" id="tbConnect" type="button">连接设备</button>
+    <div class="tb-item" id="tbMachineWrap">
+      <button class="btn ghost" id="btnMachine" type="button" aria-haspopup="dialog" aria-expanded="false" title="展开机器设置（轴向映射与默认参数）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 17h6"/><path d="M14 17h6"/><circle cx="12" cy="17" r="2"/></svg>
+        机器设置
+      </button>
+      <div class="popover" id="machinePop" role="dialog" aria-label="机器设置" hidden>
+        <div class="pop-head"><b>机器设置</b><span class="pop-sub">轴向映射与默认参数</span>
+          <button class="btn ghost icon" id="machinePopClose" type="button" aria-label="收起机器设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="pop-body">
+          <div class="machsettings">
+
+          <div class="grid3">
+            <label class="chk"><input type="checkbox" id="flipX"> 翻转 X 轴</label>
+            <label class="chk"><input type="checkbox" id="flipY"> 翻转 Y 轴</label>
+            <label class="chk"><input type="checkbox" id="swapXY"> 交换 X/Y</label>
+          </div>
+          <div class="grid2" style="margin-top:9px">
+            <div>
+              <label class="f" for="pageOrigin">原点位置（四角）</label>
+              <select id="pageOrigin">
+                <option value="top_left" selected>左上角 (top_left)</option>
+                <option value="top_right">右上角 (top_right)</option>
+                <option value="bottom_left">左下角 (bottom_left)</option>
+                <option value="bottom_right">右下角 (bottom_right)</option>
+              </select>
+            </div>
+            <div>
+              <label class="f" for="originReference">原点参照基准</label>
+              <select id="originReference">
+                <option value="page" selected>页面边界四角 (page)</option>
+                <option value="ink_bounds">字边界四角 (ink_bounds)</option>
+              </select>
+            </div>
+          </div>
+          <div class="hint">「页面边界」以整张纸四角为 (0,0)；「字边界」以文字紧致外接框四角为 (0,0)（例如对笔尖放在写字区左上角时选「左上角 + 字边界」）。</div>
+          <div class="hint" id="axisHint">当前轴向：ORIGIN=TOP_LEFT | FLIP: X=OFF Y=OFF | SWAP=OFF</div>
+          <div class="hint">勾选/取消后<b>立即实时生效</b>（不断串口、无需先保存）：马上点上面的 X+ / Y+ 即可验证方向。</div>
+          <button class="btn ghost big" id="saveProfile" type="button" style="margin-top:9px">💾 保存为默认机器参数</button>
+          <div class="hint" id="profileHint">保存 Z 轴、速度与轴向翻转，写回 config/machine_profile.yaml，重启后依然生效。</div>
+          <div class="hint" id="axesLiveHint">轴向实时同步：等待操作…</div>
+        
+          </div>
+        </div>
+      </div>
+    </div>
     <button class="btn ghost icon" id="themeToggle" type="button" aria-label="切换暗夜/白天模式" aria-pressed="false" title="切换到暗夜模式">
       <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z"/></svg>
       <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="M4.93 4.93l1.41 1.41"/><path d="M17.66 17.66l1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M6.34 17.66l-1.41 1.41"/><path d="M19.07 4.93l-1.41 1.41"/></svg>
@@ -4293,18 +4829,12 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
 <main class="workspace" id="viewConvert">
   <section class="panel form">
     <div class="form-body">
-    <div class="stepper" id="stepper" role="tablist" aria-label="转换步骤">
-      <button class="on" data-step="1" type="button" role="tab" aria-selected="true">文档</button>
-      <button data-step="2" type="button" role="tab" aria-selected="false">字库</button>
-      <button data-step="3" type="button" role="tab" aria-selected="false">参数</button>
-      <button data-step="4" type="button" role="tab" aria-selected="false">过滤</button>
-      <button data-step="5" type="button" role="tab" aria-selected="false">输出</button>
-    </div>
-    <div class="step active" id="step1" role="tabpanel">
-    <div class="modebar">
+    <div class="modebar modebar-top">
       <button class="modetab active" data-mode="pdf" type="button">PDF 混合转换</button>
       <button class="modetab" data-mode="text" type="button">手动输入文字</button>
     </div>
+    <button class="acc-head on" id="accConvertHead" type="button" aria-expanded="true"><span class="acc-t">转换设置</span><span class="acc-sub">文档 · 字库 · 参数 · 过滤 · 输出</span></button>
+    <div class="step active" id="step1" role="tabpanel">
 
     <div id="pdfSourceBlock">
       <h2 class="sec"><span class="step">1</span>选择源文档</h2>
@@ -4320,6 +4850,34 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
       <div class="hint">示例文件：samples/demo_mixed_report.pdf（3 页，含流程图 / 表格 / 公式 / 嵌入图）</div>
     </div>
 
+    </div>
+    <div class="step" id="stepText" style="display:none">
+      <h2 class="sec"><span class="step">1</span>手动输入文字</h2>
+      <textarea id="editorText" placeholder="在此输入或粘贴任意文字，支持多段落、换行、中英数混合与符号…"></textarea>
+      <div class="row">
+        <button class="btn ghost" id="fillSampleText" type="button">填入示例文本</button>
+        <button class="btn ghost" id="clearText" type="button">清空</button>
+      </div>
+      <div class="hint" id="textStats">0 字 · 0 行</div>
+      <div class="grid2">
+        <div><label class="f">字号 (mm)</label><input type="number" id="fontSize" value="5.5" step="0.1" min="1"></div>
+        <div><label class="f">行距倍率</label><input type="number" id="lineSpacing" value="1.6" step="0.05" min="0.8"></div>
+      </div>
+      <div class="grid2">
+        <div><label class="f">对齐方式</label>
+          <select id="align"><option value="left" selected>左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select>
+        </div>
+        <div><label class="f">纸张</label>
+          <select id="paperSize"><option value="210x297" selected>A4 210×297</option><option value="148x210">A5 148×210</option><option value="216x279">Letter 216×279</option></select>
+        </div>
+      </div>
+      <div class="grid2">
+        <div><label class="f">左边距 (mm)</label><input type="number" id="marginLeft" value="15" step="1" min="0"></div>
+        <div><label class="f">右边距 (mm)</label><input type="number" id="marginRight" value="15" step="1" min="0"></div>
+        <div><label class="f">上边距 (mm)</label><input type="number" id="marginTop" value="15" step="1" min="0"></div>
+        <div><label class="f">下边距 (mm)</label><input type="number" id="marginBottom" value="15" step="1" min="0"></div>
+      </div>
+      <label class="chk" style="margin-top:9px"><input type="checkbox" id="drawRuledLines"> 绘制横格线</label>
     </div>
     <div class="step" id="step2" role="tabpanel">
     <h2 class="sec"><span class="step">2</span>手写字库</h2>
@@ -4361,34 +4919,6 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
       </div>
     </div>
 
-    <div id="textMode" style="display:none">
-      <h2>手动输入文字</h2>
-      <textarea id="editorText" placeholder="在此输入或粘贴任意文字，支持多段落、换行、中英数混合与符号…"></textarea>
-      <div class="row">
-        <button class="btn ghost" id="fillSampleText" type="button">填入示例文本</button>
-        <button class="btn ghost" id="clearText" type="button">清空</button>
-      </div>
-      <div class="hint" id="textStats">0 字 · 0 行</div>
-      <div class="grid2">
-        <div><label class="f">字号 (mm)</label><input type="number" id="fontSize" value="5.5" step="0.1" min="1"></div>
-        <div><label class="f">行距倍率</label><input type="number" id="lineSpacing" value="1.6" step="0.05" min="0.8"></div>
-      </div>
-      <div class="grid2">
-        <div><label class="f">对齐方式</label>
-          <select id="align"><option value="left" selected>左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select>
-        </div>
-        <div><label class="f">纸张</label>
-          <select id="paperSize"><option value="210x297" selected>A4 210×297</option><option value="148x210">A5 148×210</option><option value="216x279">Letter 216×279</option></select>
-        </div>
-      </div>
-      <div class="grid2">
-        <div><label class="f">左边距 (mm)</label><input type="number" id="marginLeft" value="15" step="1" min="0"></div>
-        <div><label class="f">右边距 (mm)</label><input type="number" id="marginRight" value="15" step="1" min="0"></div>
-        <div><label class="f">上边距 (mm)</label><input type="number" id="marginTop" value="15" step="1" min="0"></div>
-        <div><label class="f">下边距 (mm)</label><input type="number" id="marginBottom" value="15" step="1" min="0"></div>
-      </div>
-      <label class="chk" style="margin-top:9px"><input type="checkbox" id="drawRuledLines"> 绘制横格线</label>
-    </div>
 
     </div>
     <div class="step" id="step5" role="tabpanel">
@@ -4479,6 +5009,61 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     <button class="btn ghost big" id="calibrate" type="button" style="margin-top:9px">生成 Z 轴校准卡</button>
     <div class="hint">转换在本地完成，不会上传到任何服务器；3 页通常需要数秒。</div>
     </div>
+    <button class="acc-head on" id="accPreviewHead" type="button" aria-expanded="true"><span class="acc-t">预览与信息</span><span class="acc-sub">页面 · 视图 · 缩放 · 统计</span></button>
+    <div class="side-rail" id="sideRail">
+        <div class="pagebar">
+          <div class="tabs" id="pageTabs"></div>
+          <div class="badges" id="pageBadges"></div>
+        </div>
+        <div class="viewtabs" id="viewTabs">
+          <button class="viewtab active" data-view="paper">纸面成稿图</button>
+          <button class="viewtab" data-view="overlay">原 PDF 叠合图</button>
+          <button class="viewtab" data-view="toolpath">刀路诊断图</button>
+          <button class="viewtab" data-view="html">交互式书写回放</button>
+        </div>
+        <div class="scalebar" id="scaleBar">
+          <span class="sclabel">📐 整页等比例缩放 (%)</span>
+          <input type="number" id="contentScalePct" value="100" step="1" min="1" title="整页内容等比例缩放百分比，修改后立即重算 G-code 与预览">
+          <input type="range" id="contentScaleRange" min="10" max="250" step="1" value="100">
+          <button class="btn ghost" type="button" data-scale-preset="50">50%</button>
+          <button class="btn ghost" type="button" data-scale-preset="75">75%</button>
+          <button class="btn ghost" type="button" data-scale-preset="100">100%</button>
+          <button class="btn ghost" type="button" data-scale-preset="125">125%</button>
+          <button class="btn ghost" type="button" data-scale-preset="150">150%</button>
+          <span class="vzoom-hint" id="vzoomHint" title="在预览上滚动鼠标滚轮缩放；双击空白处恢复 100%">🖱 滚轮缩放 · 双击复位 <b id="vzoomPct">100%</b></span>
+        </div>
+        <div class="elemtoolbar" id="elemPanel" style="display:none">
+          <div class="etrow">
+            <button class="btn ghost primary" id="elemPickToggle" type="button" aria-pressed="true">🧩 框选拖拽元素：开</button>
+            <div class="etinfo" id="elemActiveInfo">空白处拉框批量多选，或按住 Shift/Ctrl 点击多选；拖动框内平移，拖动四角手柄等比例缩放。</div>
+            <span class="bgsum" id="elemSummary">0 个元素</span>
+          </div>
+          <div class="etrow">
+            <button class="btn ghost" id="elemSelectTexts" type="button" title="一键选中本页全部文本元素">全选文字</button>
+            <button class="btn ghost" id="elemSelectAll" type="button" title="一键选中本页全部可见元素">全选全部</button>
+            <button class="btn ghost" id="elemClearSel" type="button" disabled>取消选区</button>
+            <button class="btn ghost" id="elemToggleHide" type="button" disabled>👁 隐藏/恢复选中</button>
+            <button class="btn ghost" id="elemResetOne" type="button" disabled>↺ 重置选中</button>
+            <button class="btn primary" id="elemApply" type="button">✓ 应用修改重绘</button>
+            <button class="btn ghost" id="elemReset" type="button">↺ 重置本页全部</button>
+            <label class="chk"><input type="checkbox" id="elemAutoApply" checked> 松手自动重绘</label>
+            <label class="chk"><input type="checkbox" id="elemShowHidden"> 显示已隐藏框</label>
+          </div>
+          <div class="elembatchbar" id="elemBatchBar">
+            <span class="batch-k" style="font-size:12px;font-weight:700">🔍 批量缩放选中项：</span>
+            <button class="btn ghost" type="button" data-batch-mul="0.9" disabled>−10%</button>
+            <button class="btn ghost" type="button" data-batch-mul="1.1" disabled>+10%</button>
+            <button class="btn ghost" type="button" data-batch-mul="1.2" disabled>+20%</button>
+            <button class="btn ghost" type="button" data-batch-mul="1.5" disabled>+50%</button>
+            <span class="batch-v" style="font-size:12px;margin-left:4px">设为倍率(%)</span>
+            <input type="number" id="elemBatchScalePct" value="120" step="5" min="15" max="800" disabled>
+            <button class="btn ghost primary" id="elemBatchScaleApply" type="button" disabled>✓ 批量缩放</button>
+            <label class="chk" title="勾选时以选区联合框左上角为锚点同步放大间距，避免多行放大后重叠；取消勾选时每个元素在各自原地缩放"><input type="checkbox" id="elemBatchGroupAnchor" checked> 整体间距联动</label>
+          </div>
+        </div>
+        <div class="statgrid" id="statgrid"></div>
+        <div class="actions" id="pageActions"></div>
+      </div>
     </div>
   </section>
 
@@ -4503,59 +5088,8 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     </div>
     <div id="content" style="display:none">
       <div id="msg" class="msg"></div>
-      <div class="pagebar">
-        <div class="tabs" id="pageTabs"></div>
-        <div class="badges" id="pageBadges"></div>
-      </div>
-      <div class="viewtabs" id="viewTabs">
-        <button class="viewtab active" data-view="paper">纸面成稿图</button>
-        <button class="viewtab" data-view="overlay">原 PDF 叠合图</button>
-        <button class="viewtab" data-view="toolpath">刀路诊断图</button>
-        <button class="viewtab" data-view="html">交互式书写回放</button>
-        <button class="viewtab live-tab" data-view="live">🔴 实时写字进度</button>
-      </div>
-      <div class="scalebar" id="scaleBar">
-        <span class="sclabel">📐 整页等比例缩放 (%)</span>
-        <input type="number" id="contentScalePct" value="100" step="1" min="1" title="整页内容等比例缩放百分比，修改后立即重算 G-code 与预览">
-        <input type="range" id="contentScaleRange" min="10" max="250" step="1" value="100">
-        <button class="btn ghost" type="button" data-scale-preset="50">50%</button>
-        <button class="btn ghost" type="button" data-scale-preset="75">75%</button>
-        <button class="btn ghost" type="button" data-scale-preset="100">100%</button>
-        <button class="btn ghost" type="button" data-scale-preset="125">125%</button>
-        <button class="btn ghost" type="button" data-scale-preset="150">150%</button>
-      </div>
-      <div class="elemtoolbar" id="elemPanel" style="display:none">
-        <div class="etrow">
-          <button class="btn ghost primary" id="elemPickToggle" type="button" aria-pressed="true">🧩 框选拖拽元素：开</button>
-          <div class="etinfo" id="elemActiveInfo">空白处拉框批量多选，或按住 Shift/Ctrl 点击多选；拖动框内平移，拖动四角手柄等比例缩放。</div>
-          <span class="bgsum" id="elemSummary">0 个元素</span>
-        </div>
-        <div class="etrow">
-          <button class="btn ghost" id="elemSelectTexts" type="button" title="一键选中本页全部文本元素">全选文字</button>
-          <button class="btn ghost" id="elemSelectAll" type="button" title="一键选中本页全部可见元素">全选全部</button>
-          <button class="btn ghost" id="elemClearSel" type="button" disabled>取消选区</button>
-          <button class="btn ghost" id="elemToggleHide" type="button" disabled>👁 隐藏/恢复选中</button>
-          <button class="btn ghost" id="elemResetOne" type="button" disabled>↺ 重置选中</button>
-          <button class="btn primary" id="elemApply" type="button">✓ 应用修改重绘</button>
-          <button class="btn ghost" id="elemReset" type="button">↺ 重置本页全部</button>
-          <label class="chk"><input type="checkbox" id="elemAutoApply" checked> 松手自动重绘</label>
-          <label class="chk"><input type="checkbox" id="elemShowHidden"> 显示已隐藏框</label>
-        </div>
-        <div class="elembatchbar" id="elemBatchBar">
-          <span style="font-size:12px;font-weight:700;color:#24508f">🔍 批量缩放选中项：</span>
-          <button class="btn ghost" type="button" data-batch-mul="0.9" disabled>−10%</button>
-          <button class="btn ghost" type="button" data-batch-mul="1.1" disabled>+10%</button>
-          <button class="btn ghost" type="button" data-batch-mul="1.2" disabled>+20%</button>
-          <button class="btn ghost" type="button" data-batch-mul="1.5" disabled>+50%</button>
-          <span style="font-size:12px;color:#5b7195;margin-left:4px">设为倍率(%)</span>
-          <input type="number" id="elemBatchScalePct" value="120" step="5" min="15" max="800" disabled>
-          <button class="btn ghost primary" id="elemBatchScaleApply" type="button" disabled>✓ 批量缩放</button>
-          <label class="chk" title="勾选时以选区联合框左上角为锚点同步放大间距，避免多行放大后重叠；取消勾选时每个元素在各自原地缩放"><input type="checkbox" id="elemBatchGroupAnchor" checked> 整体间距联动</label>
-        </div>
-      </div>
-      <div class="viewbox" id="viewbox"></div>
-      <div class="statgrid" id="statgrid"></div>
-      <div class="actions" id="pageActions"></div>
+              <div class="viewbox" id="viewbox"></div>
+
     </div>
     <div class="loading" id="loading" style="display:none">
       <div class="spinner"></div>
@@ -4575,7 +5109,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     <div class="devgrid">
       <div class="devcol">
         <h3>串口连接</h3>
-        <label class="f">串口（USB / CH340 自动置顶，mock:grbl 为无硬件仿真）</label>
+        <label class="f" title="USB / CH340 自动置顶；mock:grbl 为无硬件仿真">串口设备</label>
         <div class="row">
           <select id="devPort"></select>
           <button class="btn ghost" id="devRefresh" type="button" title="刷新串口列表">⟳ 刷新</button>
@@ -4589,11 +5123,10 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
           </div>
         </div>
         <div class="row">
-          <button class="btn primary" id="devConnect" type="button">连接</button>
+          <button class="btn primary" id="devConnect" type="button" title="真实机器连接前请先关闭奎享雕刻 / Candle 等占用串口的软件；首次调试建议先用 mock:grbl 演练">连接</button>
           <button class="btn ghost" id="devDisconnect" type="button" disabled>断开</button>
         </div>
         <div class="hint" id="devPortHint">正在读取串口…</div>
-        <div class="hint">真实机器连接前请先关闭奎享雕刻 / Candle 等占用串口的软件；首次调试建议先用 mock:grbl 演练。</div>
 
         <h3>点动对零</h3>
         <div class="grid2">
@@ -4604,51 +5137,19 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
             <select id="devStepZ"><option>0.2</option><option selected>0.5</option><option>1</option><option>2</option></select>
           </div>
         </div>
-        <div class="jogpad" role="group" aria-label="手动点动：每列一根轴，上排正方向、下排负方向">
+        <div class="jogpad" role="group" aria-label="手动点动：XY 十字排列，Z 轴在右侧上下" title="X− 左 / X+ 右 / Y− 上 / Y+ 下；Z 在右侧（Z+ 抬笔、Z− 落笔）">
+          <button class="btn ghost jog" data-jog="y-" type="button" aria-label="Y 轴负方向点动">Y<span>−</span></button>
+          <button class="btn ghost jog" data-jog="x-" type="button" aria-label="X 轴负方向点动">X<span>−</span></button>
+          <span class="jog-center" aria-hidden="true">XY</span>
           <button class="btn ghost jog" data-jog="x+" type="button" aria-label="X 轴正方向点动">X<span>+</span></button>
           <button class="btn ghost jog" data-jog="y+" type="button" aria-label="Y 轴正方向点动">Y<span>+</span></button>
-          <button class="btn ghost jog" data-jog="z+" type="button" aria-label="Z 轴正方向点动">Z<span>+</span></button>
-          <button class="btn ghost jog" data-jog="x-" type="button" aria-label="X 轴负方向点动">X<span>−</span></button>
-          <button class="btn ghost jog" data-jog="y-" type="button" aria-label="Y 轴负方向点动">Y<span>−</span></button>
-          <button class="btn ghost jog" data-jog="z-" type="button" aria-label="Z 轴负方向点动">Z<span>−</span></button>
-        </div>
-        <div class="hint jog-hint">X 左右 · Y 前后 · Z 抬落笔；上排正方向 (+)、下排负方向 (−)，步长取上方设置。</div>
-
-      </div>
-
-      <div class="devcol">
-        <h3 id="machineSettings">机器设置（轴向映射与默认参数）</h3>
-        <div class="machsettings">
-          <div class="grid3">
-            <label class="chk"><input type="checkbox" id="flipX"> 翻转 X 轴</label>
-            <label class="chk"><input type="checkbox" id="flipY"> 翻转 Y 轴</label>
-            <label class="chk"><input type="checkbox" id="swapXY"> 交换 X/Y</label>
+          <div class="jog-z">
+            <button class="btn ghost jog" data-jog="z+" type="button" aria-label="Z 轴正方向点动（抬笔）">Z<span>+</span></button>
+            <button class="btn ghost jog" data-jog="z-" type="button" aria-label="Z 轴负方向点动（落笔）">Z<span>−</span></button>
           </div>
-          <div class="grid2" style="margin-top:9px">
-            <div>
-              <label class="f" for="pageOrigin">原点位置（四角）</label>
-              <select id="pageOrigin">
-                <option value="top_left" selected>左上角 (top_left)</option>
-                <option value="top_right">右上角 (top_right)</option>
-                <option value="bottom_left">左下角 (bottom_left)</option>
-                <option value="bottom_right">右下角 (bottom_right)</option>
-              </select>
-            </div>
-            <div>
-              <label class="f" for="originReference">原点参照基准</label>
-              <select id="originReference">
-                <option value="page" selected>页面边界四角 (page)</option>
-                <option value="ink_bounds">字边界四角 (ink_bounds)</option>
-              </select>
-            </div>
-          </div>
-          <div class="hint">「页面边界」以整张纸四角为 (0,0)；「字边界」以文字紧致外接框四角为 (0,0)（例如对笔尖放在写字区左上角时选「左上角 + 字边界」）。</div>
-          <div class="hint" id="axisHint">当前轴向：ORIGIN=TOP_LEFT | FLIP: X=OFF Y=OFF | SWAP=OFF</div>
-          <div class="hint">勾选/取消后<b>立即实时生效</b>（不断串口、无需先保存）：马上点上面的 X+ / Y+ 即可验证方向。</div>
-          <button class="btn ghost big" id="saveProfile" type="button" style="margin-top:9px">💾 保存为默认机器参数</button>
-          <div class="hint" id="profileHint">保存 Z 轴、速度与轴向翻转，写回 config/machine_profile.yaml，重启后依然生效。</div>
-          <div class="hint" id="axesLiveHint">轴向实时同步：等待操作…</div>
         </div>
+
+        <h3>笔与原点命令</h3>
         <div class="devbtns">
           <button class="btn ghost" data-devcmd="pen_up" type="button">测试抬笔</button>
           <button class="btn ghost" data-devcmd="pen_down" type="button">测试落笔</button>
@@ -4668,7 +5169,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
         <button class="btn primary" id="devSendPage" type="button" disabled>发送当前预览页</button>
         <button class="btn ghost" id="devSendAll" type="button" style="margin-top:8px" disabled>批量发送全部页（换纸暂停）</button>
         <button class="btn ghost" id="devSendCal" type="button" style="margin-top:8px" disabled>发送 Z 轴校准卡（60×60）</button>
-        <button class="btn ghost" id="devOpenLive" type="button" style="margin-top:8px">🔴 打开实时写字进度</button>
+        <button class="btn ghost" id="devOpenLive" type="button" style="margin-top:8px">查看实时写字进度</button>
         <div class="waitbanner" id="devWaitBanner">
           <b id="devWaitText">第 1 页已写完并回零，请换好纸后点击【继续写下一页】</b>
           <button class="btn primary" id="devNextPage" type="button">继续写下一页</button>
@@ -4698,35 +5199,53 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
         <div class="devmeta" id="devMeta"></div>
       </div>
 
-      <div class="devcol">
-        <h3>实时调速（无限制）</h3>
-        <div class="hint">所有速度字段都<b>不设任何上下限</b>，也不强制 rapid_rate ≥ feed_rate；
-          仅要求是有限正数。点击【立即应用速度】后，下一行 G-code 立刻使用新 F 值（运行中同样生效）。</div>
-        <div class="speedgrid">
-          <div><label class="f">绘制速度 feed_rate</label><input type="number" id="spFeed" value="3000" step="100" placeholder="任意正数"></div>
-          <div><label class="f">空跑速度 rapid_rate</label><input type="number" id="spRapid" value="6000" step="100" placeholder="任意正数"></div>
-          <div><label class="f">Z 轴速度 z_speed</label><input type="number" id="spZ" value="5000" step="100" placeholder="任意正数"></div>
-          <div><label class="f">点动速度 jog_speed</label><input type="number" id="spJog" value="6000" step="100" placeholder="任意正数"></div>
-          <div><label class="f">实时倍率 speed_scale</label><input type="number" id="spScale" value="1.0" step="0.1" placeholder="任意正数"></div>
+        <div class="devcol speed-col" id="tbSpeedWrap">
+        <button class="btn ghost" id="btnSpeed" hidden type="button" aria-haspopup="dialog" aria-expanded="false" title="展开实时调速">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17a8 8 0 0 1 16 0"/><path d="M12 17 16 10"/><circle cx="12" cy="17" r="1.6"/></svg>
+          实时调速
+        </button>
+        <div class="popover" id="speedPop" role="dialog" aria-label="实时调速">
+          <h3>实时调速</h3>
+          <div class="pop-head" hidden><b>实时调速</b><span class="pop-sub">运行中可调，不设上下限</span>
+            <button class="btn ghost icon" id="speedPopClose" type="button" aria-label="收起实时调速">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="pop-body">
+          <div class="hint">所有速度字段都<b>不设任何上下限</b>，也不强制 rapid_rate ≥ feed_rate；
+            仅要求是有限正数。点击【立即应用速度】后，下一行 G-code 立刻使用新 F 值（运行中同样生效）。</div>
+          <div class="speedgrid">
+            <div><label class="f">绘制速度 feed_rate</label><input type="number" id="spFeed" value="3000" step="100" placeholder="任意正数"></div>
+            <div><label class="f">空跑速度 rapid_rate</label><input type="number" id="spRapid" value="6000" step="100" placeholder="任意正数"></div>
+            <div><label class="f">Z 轴速度 z_speed</label><input type="number" id="spZ" value="5000" step="100" placeholder="任意正数"></div>
+            <div><label class="f">点动速度 jog_speed</label><input type="number" id="spJog" value="6000" step="100" placeholder="任意正数"></div>
+            <div><label class="f">实时倍率 speed_scale</label><input type="number" id="spScale" value="1.0" step="0.1" placeholder="任意正数"></div>
+          </div>
+          <div class="presetbar" id="liveSpeedPresets">
+            <span class="presetlabel">一键速度预设：</span>
+            <button class="btn ghost" data-speed-preset="fine" type="button">精细慢速 (1500/3000)</button>
+            <button class="btn ghost" data-speed-preset="standard" type="button">标准快速 (3000/6000)</button>
+            <button class="btn ghost" data-speed-preset="turbo" type="button">极速 (6000/12000)</button>
+          </div>
+          <div class="speed-actions">
+            <button class="btn primary" id="devSpeedApply" type="button">立即应用速度（运行中可调）</button>
+            <button class="btn ghost" id="devSpeedReset" type="button">重置倍率 1.0x</button>
+            <button class="btn ghost" data-feed-override="dec10" type="button">−10%</button>
+            <button class="btn ghost" data-feed-override="reset" type="button">100%</button>
+            <button class="btn ghost" data-feed-override="inc10" type="button">+10%</button>
+          </div>
+          <div class="speed-live" id="devSpeedLive">实时速度：等待连接…</div>
+          <div class="hint" id="traceInkHint">当前页文字边界：生成预览后显示（巡边严格按 ink_bounds 走文字紧致外接框）</div>
+          </div>
         </div>
-        <div class="presetbar" id="liveSpeedPresets">
-          <span class="presetlabel">一键速度预设：</span>
-          <button class="btn ghost" data-speed-preset="fine" type="button">精细慢速 (1500/3000)</button>
-          <button class="btn ghost" data-speed-preset="standard" type="button">标准快速 (3000/6000)</button>
-          <button class="btn ghost" data-speed-preset="turbo" type="button">极速 (6000/12000)</button>
-        </div>
-        <div class="speed-actions">
-          <button class="btn primary" id="devSpeedApply" type="button">立即应用速度（运行中可调）</button>
-          <button class="btn ghost" id="devSpeedReset" type="button">重置倍率 1.0x</button>
-          <button class="btn ghost" data-feed-override="dec10" type="button">−10%</button>
-          <button class="btn ghost" data-feed-override="reset" type="button">100%</button>
-          <button class="btn ghost" data-feed-override="inc10" type="button">+10%</button>
-        </div>
-        <div class="speed-live" id="devSpeedLive">实时速度：等待连接…</div>
-        <div class="hint" id="traceInkHint">当前页文字边界：生成预览后显示（巡边严格按 ink_bounds 走文字紧致外接框）</div>
       </div>
+
+        <div class="devcol live-col" id="liveStrip" aria-label="实时写字进度">
+          <h3><span class="live-dot" id="liveStripDot"></span>实时写字进度<span class="live-strip-hint">每 1.2 s 刷新</span></h3>
+          <div class="live-strip-msg" id="liveStripMsg">未开始 · 发送后自动回放</div>
+          <div class="live-strip-body" id="liveBox"></div>
+        </div>
       </div>
-    </div>
   </section>
 </aside>
 <footer class="statusbar">
@@ -4735,6 +5254,20 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   <span class="sb-item">预览由 .gcode 反解析</span>
   <span class="sb-right"><span class="sb-item">零 CDN · 离线可用</span><span class="sb-item">v1.0</span></span>
 </footer>
+</div>
+
+<div class="float-pad" id="floatPad" role="group" aria-label="急停、暂停与继续">
+  <div class="fp-head" id="fpHead" title="按住可拖到任意位置">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>
+    <span>书写控制</span>
+  </div>
+  <div class="fp-row">
+    <button class="btn danger" id="fpEstop" type="button" title="Soft Reset、解锁并抬笔">急停</button>
+    <button class="btn ghost" id="fpPause" type="button" disabled>暂停</button>
+    <button class="btn ghost" id="fpResume" type="button" disabled>继续</button>
+  </div>
+</div>
+<script>window.__errs=[];window.addEventListener("error",function(e){__errs.push(String(e.message)+" @"+e.lineno+":"+e.colno)});</script>
 <script>
 (function(){
   "use strict";
@@ -4745,7 +5278,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   let CONVERT_BUSY = false, CONVERT_TASK_ID = "";
   let MODE = "pdf";
   let OVERLAYS = [], ACTIVE_OVERLAY = 0, MACHINE_PROFILE = null;
-  let LIVE_JOB_ID = "", LIVE_PAGE = null, LIVE_TRACE = null, LIVE_TIMER = 0;
+  let LIVE_JOB_ID = "", LIVE_PAGE = null, LIVE_TRACE = null, LIVE_TIMER = 0, LIVE_ON = false;
   let LIVE_FETCHING = false, LIVE_IMAGE = null, LIVE_IMAGE_URL = "";
   const SPEED_PRESETS = {
     fine:     {feed: 1500, rapid: 3000},
@@ -4954,7 +5487,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
       const found = selected.findIndex(function(p){ return p.page === activePage; });
       pageIndex = found >= 0 ? found : 0;
       LIVE_TRACE = null;
-      if (viewName === 'live') renderLiveView();
+      if (LIVE_ON) renderLiveView();
       else renderPage();
       const text = "刀路已按新轴向即时重映射：" + (data.axis_status || axisStatus()) +
         " · G-code 与预览图已刷新";
@@ -5014,9 +5547,12 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     document.querySelectorAll('.modetab').forEach(function(btn){
       btn.classList.toggle('active', btn.dataset.mode === MODE);
     });
-    $('pdfSourceBlock').style.display = MODE === 'pdf' ? 'block' : 'none';
-    $('pdfFilterBlock').style.display = MODE === 'pdf' ? 'block' : 'none';
-    $('textMode').style.display = MODE === 'text' ? 'block' : 'none';
+    var fb = document.querySelector('.form-body');
+    if (fb) fb.classList.toggle('text-mode', MODE === 'text');
+    var srcBlock = $('pdfSourceBlock'), filtBlock = $('pdfFilterBlock'), txtMode = $('textMode');
+    if (srcBlock) srcBlock.style.display = 'block';
+    if (filtBlock) filtBlock.style.display = 'block';
+    if (txtMode) txtMode.style.display = 'block';
     $('generate').textContent = MODE === 'text' ? '✍ 生成手写文字并预览' : '⚙ 生成并仿真预览';
     const h3 = $('empty').querySelector('h3');
     const p = $('empty').querySelector('p');
@@ -5220,7 +5756,14 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   $('swapXY').addEventListener('change', syncAxes);
   $('pageOrigin').addEventListener('change', syncAxes);
   if ($('originReference')) $('originReference').addEventListener('change', syncAxes);
-  $('axisHintLeft').addEventListener('click', function(){
+  $('axisHintLeft').addEventListener('click', function(ev){
+    // 机器设置已收进上边栏的弹出层：优先就地展开，找不到再退回滚动定位。
+    if (typeof window.setMachinePopover === 'function') {
+      window.setMachinePopover(true);
+      // 阻止冒泡到 document，否则弹层会被「点外面关闭」逻辑立刻收起。
+      ev.stopPropagation();
+      return;
+    }
     const target = $('machineSettings') || $('devicePanel');
     if (target && target.scrollIntoView) {
       target.scrollIntoView({behavior: 'smooth', block: 'center'});
@@ -5677,7 +6220,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     if (!stage) return;
     const page = currentPaper();
     const availableWidth = Math.max(180, (box.clientWidth || 820) - 32);
-    const availableHeight = Math.max(260, Math.min(window.innerHeight * 0.76, 920));
+    const availableHeight = Math.max(200, (box.clientHeight || 520) - 24);
     const factor = Math.min(availableWidth / page.width_mm, availableHeight / page.height_mm);
     stage.style.width = Math.max(1, Math.round(page.width_mm * factor)) + "px";
     stage.style.height = Math.max(1, Math.round(page.height_mm * factor)) + "px";
@@ -7053,21 +7596,23 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     return query;
   }
 
+  function setLiveOpen(open){
+    // 实时进度常驻设备页第三列，不再折叠；open=true 时把它滚进视野。
+    const strip = $('liveStrip');
+    if (open && strip && strip.scrollIntoView) {
+      strip.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    }
+    if (!open) { LIVE_ON = false; stopLivePolling(); }
+  }
+
   function openLiveView(jobId, page){
     LIVE_JOB_ID = jobId || "";
     LIVE_PAGE = (page === undefined ? null : page);
     LIVE_TRACE = null;
-    viewName = "live";
-    if (!selected.length){
-      $('empty').style.display = 'none';
-      $('loading').style.display = 'none';
-      $('content').style.display = 'block';
-    }
-    renderView();
-    const target = $('results') || $('viewTabs');
-    if (target && target.scrollIntoView) {
-      target.scrollIntoView({behavior: 'smooth', block: 'start'});
-    }
+    LIVE_ON = true;
+    if (window.setView) window.setView("device");
+    setLiveOpen(true);
+    renderLiveView();
   }
 
   let LIVE_POLL_TIMER = 0;
@@ -7077,7 +7622,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
 
   function scheduleLivePolling(){
     stopLivePolling();
-    if (viewName !== 'live') return;
+    if (!LIVE_ON) return;
     const running = !!(
       (DEV_STATE && DEV_STATE.status === "RUNNING") ||
       (LIVE_TRACE && LIVE_TRACE.status === "RUNNING")
@@ -7389,22 +7934,11 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   }
 
   function renderLiveView(){
-    const box = $('viewbox');
+    const box = $('liveBox');
     if (!box) return;
-    $('viewTabs').querySelectorAll('.viewtab').forEach(function(btn){
-      btn.classList.toggle('active', btn.dataset.view === 'live');
-    });
-    // You can open the live view even before the first PDF conversion
-    // (e.g. right after sending the 60x60 calibration card).
-    if (!selected.length){
-      $('empty').style.display = 'none';
-      $('loading').style.display = 'none';
-      $('content').style.display = 'block';
-      $('pageTabs').innerHTML = "";
-      $('pageBadges').innerHTML = "";
-      $('statgrid').innerHTML = "";
-      $('pageActions').innerHTML = "";
-    }
+    LIVE_ON = true;
+    const sm = $('liveStripMsg');
+    if (sm) sm.textContent = "正在读取轨迹…";
     box.innerHTML =
       "<div class='live-wrap'>" +
         "<div class='live-hud' id='liveHud'>" +
@@ -7422,11 +7956,11 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
       "</div>";
     updateLiveHud();
     drawLiveTrace();
+    requestAnimationFrame(drawLiveTrace);
     refreshLiveTrace().then(scheduleLivePolling);
   }
 
   function renderView(){
-    if (viewName === 'live'){ renderLiveView(); return; }
     stopLivePolling();
     const page = selected[pageIndex];
     if (!page) return;
@@ -8134,6 +8668,112 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
   loadBackground();
   loadPorts();
   pollDevice();
+
+  // 机器设置弹出层（只做显示切换，所有输入仍在原位）
+  (function initMachinePopover(){
+    var wrap = $("tbMachineWrap"), btn = $("btnMachine"), pop = $("machinePop");
+    if (!wrap || !btn || !pop) return;
+    var close = $("machinePopClose");
+    function setOpen(open){
+      pop.hidden = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      wrap.classList.toggle("open", open);
+    }
+    window.setMachinePopover = setOpen;
+    btn.addEventListener("click", function(ev){
+      ev.stopPropagation();
+      setOpen(pop.hidden);
+    });
+    if (close) close.addEventListener("click", function(){ setOpen(false); btn.focus(); });
+    document.addEventListener("click", function(ev){
+      if (pop.hidden) return;
+      if (!wrap.contains(ev.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", function(ev){
+      if (ev.key === "Escape" && !pop.hidden) setOpen(false);
+    });
+  })();
+
+
+  // 悬浮控制条：急停 / 暂停 / 继续，可拖到任意位置
+  (function initSpeedPopover(){
+    var wrap = $("tbSpeedWrap"), btn = $("btnSpeed"), pop = $("speedPop");
+    if (!wrap || !btn || !pop) return;
+    var close = $("speedPopClose");
+    // 第 5 轮：实时调速已移入设备页常驻列，弹层开关只保留空实现
+    function setOpen(open){
+      pop.hidden = false;
+      btn.setAttribute("aria-expanded", "false");
+      wrap.classList.remove("open");
+    }
+    btn.addEventListener("click", function(ev){ ev.stopPropagation(); setOpen(pop.hidden); });
+    if (close) close.addEventListener("click", function(){ setOpen(false); btn.focus(); });
+    document.addEventListener("click", function(ev){
+      if (pop.hidden) return;
+      if (!wrap.contains(ev.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", function(ev){
+      if (ev.key === "Escape" && !pop.hidden) setOpen(false);
+    });
+  })();
+
+  (function initFloatPad(){
+    var pad = $("floatPad"), head = $("fpHead");
+    if (!pad || !head) return;
+    var POS_KEY = "hybrid-float-pad-pos";
+    function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+    function place(x, y){
+      var w = pad.offsetWidth || 196, h = pad.offsetHeight || 74;
+      x = clamp(x, 8, Math.max(8, window.innerWidth - w - 8));
+      y = clamp(y, 8, Math.max(8, window.innerHeight - h - 8));
+      pad.style.left = x + "px";
+      pad.style.top = y + "px";
+      pad.style.right = "auto";
+      pad.style.bottom = "auto";
+    }
+    try {
+      var saved = JSON.parse(localStorage.getItem(POS_KEY) || "null");
+      if (saved && typeof saved.x === "number") place(saved.x, saved.y);
+    } catch (e) {}
+    var drag = null;
+    head.addEventListener("pointerdown", function(ev){
+      if (ev.button !== 0) return;
+      var r = pad.getBoundingClientRect();
+      drag = {dx: ev.clientX - r.left, dy: ev.clientY - r.top};
+      pad.classList.add("dragging");
+      try { head.setPointerCapture(ev.pointerId); } catch (e) {}
+      ev.preventDefault();
+    });
+    head.addEventListener("pointermove", function(ev){
+      if (!drag) return;
+      place(ev.clientX - drag.dx, ev.clientY - drag.dy);
+    });
+    function endDrag(){
+      if (!drag) return;
+      drag = null;
+      pad.classList.remove("dragging");
+      var r = pad.getBoundingClientRect();
+      try { localStorage.setItem(POS_KEY, JSON.stringify({x: Math.round(r.left), y: Math.round(r.top)})); } catch (e) {}
+    }
+    head.addEventListener("pointerup", endDrag);
+    head.addEventListener("pointercancel", endDrag);
+    window.addEventListener("resize", function(){
+      if (!pad.style.left) return;
+      var r = pad.getBoundingClientRect();
+      place(r.left, r.top);
+    });
+    [["fpEstop", "devEstop"], ["fpPause", "devPause"], ["fpResume", "devResume"]].forEach(function(pair){
+      var dst = $(pair[0]), src2 = $(pair[1]);
+      if (!dst || !src2) return;
+      var sync = function(){
+        if (pair[0] !== "fpEstop") dst.disabled = src2.disabled;
+        if (src2.title) dst.title = src2.title;
+      };
+      sync();
+      if (window.MutationObserver) new MutationObserver(sync).observe(src2, {attributes: true, attributeFilter: ["disabled"]});
+      dst.addEventListener("click", function(){ if (!src2.disabled) src2.click(); });
+    });
+  })();
 })();
 </script>
 <script>
@@ -8153,6 +8793,7 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
     });
   }
   window.setView = setView;
+
   // 主题：暗夜 / 白天（只影响样式，不改任何功能）
   var THEME_KEY = "hybrid-theme";
   function applyTheme(t) {
@@ -8220,23 +8861,69 @@ h2.sec.passive .step{background:var(--color-surface-2);color:var(--color-muted)}
 </script>
 <script>
 (function(){
-  const body=document.querySelector('.form-body');
-  if(!body) return;
-  const steps=[...body.querySelectorAll(':scope > .step')];
-  const btns=[...document.querySelectorAll('#stepper button')];
-  const show=(n)=>{
-    steps.forEach((s,i)=>s.classList.toggle('active',i===n));
-    btns.forEach((b,i)=>{const on=i===n;b.classList.toggle('on',on);b.setAttribute('aria-selected',on?'true':'false');});
-  };
-  btns.forEach((b,i)=>b.addEventListener('click',()=>show(i)));
-  const tm=document.getElementById('textMode');
-  if(tm&&steps[0]) steps[0].appendChild(tm);
+  const fb=document.querySelector('.form-body');
+  const h1=document.getElementById('accConvertHead'), h2=document.getElementById('accPreviewHead');
+  const rail=document.getElementById('sideRail');
+  const setA=(open)=>{ if(fb) fb.classList.toggle('steps-hidden',!open); if(h1){h1.classList.toggle('on',open);h1.setAttribute('aria-expanded',open?'true':'false');} };
+  const setB=(open)=>{ if(rail) rail.classList.toggle('acc-hidden',!open); if(h2){h2.classList.toggle('on',open);h2.setAttribute('aria-expanded',open?'true':'false');} };
+  if(h1) h1.addEventListener('click',()=>setA(h1.getAttribute('aria-expanded')!=='true'));
+  if(h2) h2.addEventListener('click',()=>setB(h2.getAttribute('aria-expanded')!=='true'));
+  setA(true); setB(true);
+  const tm=document.getElementById('textMode'), s1=document.getElementById('step1');
+  if(tm&&s1) s1.insertBefore(tm, s1.firstChild);
   const tg=document.getElementById('tbGenerate'), g=document.getElementById('generate');
   if(tg&&g) tg.addEventListener('click',()=>g.click());
   const sv=new URLSearchParams(location.search).get('view');
   if(sv==='device'&&typeof window.setView==='function') window.setView('device');
 })();
 </script>
+<script>
+/* VIEW-ZOOM：预览视图缩放（只影响显示，不改 contentScalePct 的整页内容缩放，也不重算 G-code） */
+(function(){
+  var box = document.getElementById('viewbox');
+  if(!box) return;
+  var z = 1, MIN = 0.25, MAX = 6;
+  var pctEl = document.getElementById('vzoomPct');
+  function stage(){ return box.querySelector('.paper-stage'); }
+  function sync(){ if(pctEl) pctEl.textContent = Math.round(z*100) + '%'; }
+  function apply(nz, ax, ay){
+    nz = Math.min(MAX, Math.max(MIN, nz));
+    var st = stage();
+    if(!st || Math.abs(nz - z) < 0.002){ return; }
+    var r = nz / z;
+    var cx = (ax == null) ? box.clientWidth / 2 : ax;
+    var cy = (ay == null) ? box.clientHeight / 2 : ay;
+    var sx = box.scrollLeft + cx, sy = box.scrollTop + cy;
+    z = nz;
+    st.style.zoom = z;
+    box.classList.toggle('zoomed', z > 1.001);
+    requestAnimationFrame(function(){
+      box.scrollLeft = sx * r - cx;
+      box.scrollTop  = sy * r - cy;
+    });
+    sync();
+  }
+  function reset(){ z = 1; var st = stage(); if(st) st.style.zoom = 1; box.classList.remove('zoomed'); box.scrollLeft = 0; box.scrollTop = 0; sync(); }
+  box.addEventListener('wheel', function(ev){
+    if(!stage()) return;
+    if(ev.target && ev.target.tagName === 'IFRAME') return;
+    ev.preventDefault();
+    var rect = box.getBoundingClientRect();
+    var step = ev.deltaY < 0 ? 1.12 : 1/1.12;
+    if(ev.shiftKey) step = ev.deltaY < 0 ? 1.03 : 1/1.03;
+    apply(z * step, ev.clientX - rect.left, ev.clientY - rect.top);
+  }, {passive:false});
+  box.addEventListener('dblclick', function(ev){ if(ev.target && ev.target.closest('.paper-stage')) return; reset(); });
+  /* 切换页面/视图后（#viewbox 重新渲染）重新套用缩放 */
+  new MutationObserver(function(){
+    var st = stage(); if(!st) return;
+    if(Math.abs(parseFloat(st.style.zoom || '1') - z) > 0.002){ st.style.zoom = z; box.classList.toggle('zoomed', z > 1.001); }
+  }).observe(box, {childList:true});
+  window.__viewZoom = {get: function(){return z;}, set: apply, reset: reset};
+  sync();
+})();
+</script>
+
 </body>
 </html>
 """
