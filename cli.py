@@ -2,13 +2,17 @@
 
 Subcommands
 -----------
-``convert``   PDF -> per-page SVG / G-code / stats / previews / index.html
+``convert``   PDF / DOCX -> per-page SVG / G-code / stats / previews / index.html
 ``preview``   reverse-parse any existing ``.gcode`` into pre-print previews
 ``calibrate`` generate the 60 x 60 mm GRBL Z-axis calibration card
 ``text``      manual plain text -> handwriting SVG / G-code / previews
 ``fonts``     list recommended ``.tfont`` handwriting fonts and coverage
 ``ports``     list USB serial ports plus the ``mock:grbl`` simulator
 ``send``      stream one/many pages to a GRBL writing machine (or mock)
+
+``convert`` accepts ``.pdf`` as well as Word ``.docx``: a ``.docx`` is rendered
+to a real A4 PDF first (LibreOffice / Word / WPS when present, otherwise the
+built-in pure-Python OOXML renderer) and the normal pipeline takes over.
 """
 
 from __future__ import annotations
@@ -60,7 +64,8 @@ from src.models import (
     normalize_origin_reference,
     normalize_page_origin,
 )
-from src.pdf_pipeline import convert_pdf
+from src.docx_converter import SUPPORTED_DOC_EXTENSIONS, is_docx_path
+from src.pdf_pipeline import convert_pdf, docx_source_pdf_path
 from src.text_editor_pipeline import TextEditorOptions, convert_text
 
 try:  # keep Chinese output readable in modern terminals / redirected logs
@@ -160,6 +165,9 @@ def _apply_convert_options(config: PipelineConfig, args: argparse.Namespace) -> 
         config.noise_filter.remove_dashed_boxes = False
     if args.strip_placeholders:
         config.noise_filter.remove_placeholders = True
+    if getattr(args, "direct_print", False):
+        # 原样直打（不换字体）：保留文档原始字形，不做手写字体替换。
+        config.handwriting.direct_print = True
     if args.jitter is not None:
         config.handwriting.jitter_strength = max(0.0, min(1.0, float(args.jitter)))
     if getattr(args, "char_spacing", None) is not None:
@@ -239,13 +247,19 @@ def _print_consistency(page: int, generator: Dict[str, Any], parsed: Dict[str, A
 # Subcommands
 # ---------------------------------------------------------------------------
 def cmd_convert(args: argparse.Namespace) -> int:
-    pdf_path = Path(args.pdf_path).expanduser().resolve()
-    if not pdf_path.is_file():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+    source_path = Path(args.pdf_path).expanduser().resolve()
+    if not source_path.is_file():
+        raise FileNotFoundError(f"输入文档不存在：{source_path}")
+    suffix = source_path.suffix.lower()
+    if suffix not in SUPPORTED_DOC_EXTENSIONS:
+        raise ValueError(
+            f"不支持的输入格式“{suffix or '（无扩展名）'}”："
+            "convert 接受 .pdf 与 .docx（旧版 .doc 请先另存为 .docx）"
+        )
     output_dir = (
         Path(args.out).expanduser().resolve()
         if args.out
-        else PROJECT_ROOT / "output" / pdf_path.stem
+        else PROJECT_ROOT / "output" / source_path.stem
     )
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -256,19 +270,29 @@ def cmd_convert(args: argparse.Namespace) -> int:
     _apply_convert_options(config, args)
     pages = parse_pages(args.pages)
 
-    print(f"[convert] {pdf_path.name} -> {output_dir}")
+    print(f"[convert] {source_path.name} -> {output_dir}")
+    if is_docx_path(source_path):
+        print(
+            "[convert] DOCX 源文档：先渲染为标准 A4 PDF"
+            "（LibreOffice / Word / WPS，缺失时用内置纯 Python 渲染器）"
+        )
     print(
         f"[convert] font={Path(config.fonts.primary_font).name} pages={pages or 'all'} "
         f"preview={'off' if args.no_preview else 'on'} axes=[{machine.axis_status}]"
         f" workers={getattr(args, 'workers', None) if getattr(args, 'workers', None) is not None else 'auto'}"
     )
+    if getattr(args, "direct_print", False):
+        print(
+            "[convert] 原样直打（不换字体）：跳过 .tfont 手写字体替换，"
+            "按文档原始字形原位单线化生成 G-code"
+        )
 
     progress = _ConvertProgressPrinter()
     started_at = time.monotonic()
     # Without previews the conversion owns 0-100%; with previews it reserves
     # 0-70% and the real per-page G-code preview rendering fills 70-100%.
     results = convert_pdf(
-        pdf_path,
+        source_path,
         output_dir,
         config,
         machine,
@@ -276,6 +300,11 @@ def cmd_convert(args: argparse.Namespace) -> int:
         progress_callback=progress.update,
         progress_range=(0.0, 100.0) if args.no_preview else (0.0, 70.0),
         workers=getattr(args, "workers", None),
+    )
+    # Previews overlay the *PDF* the pipeline actually parsed; for a .docx that
+    # is the intermediate PDF written next to the outputs.
+    pdf_path = (
+        docx_source_pdf_path(output_dir) if is_docx_path(source_path) else source_path
     )
     previewer = GCodePreviewer(machine)
     index_pages: List[Dict[str, Any]] = []
@@ -921,17 +950,31 @@ def _add_speed_arguments(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cli.py",
-        description="Hybrid PDF -> monoline handwriting -> GRBL G-code (M3 preview + M4 USB CLI)",
+        description=(
+            "Hybrid PDF / DOCX -> monoline handwriting -> GRBL G-code "
+            "(M3 preview + M4 USB CLI)"
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version="hybrid-pdf-plotter 4.0.0")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    convert = sub.add_parser("convert", help="PDF -> SVG/G-code/stats/previews/index")
-    convert.add_argument("pdf_path")
+    convert = sub.add_parser(
+        "convert",
+        help="PDF / DOCX -> SVG/G-code/stats/previews/index",
+        description=(
+            "把 PDF 或 Word .docx 逐页转换为单线手写 SVG + G-code + 预览图。\n"
+            ".docx 会先渲染成标准 A4 PDF（优先 LibreOffice / Word / WPS，"
+            "否则使用内置纯 Python 渲染器），再走完全相同的 PDF 流程。"
+        ),
+    )
+    convert.add_argument(
+        "pdf_path",
+        help="源文档路径：支持 .pdf 与 .docx（旧版 .doc 请先在 Word/WPS 中另存为 .docx）",
+    )
     convert.add_argument("--pages", help="1-based pages, e.g. 1,2 or 1-3")
     convert.add_argument("--font", help=".tfont path or (partial) handwriting font name")
-    convert.add_argument("--out", help="output directory (default output/<pdf stem>)")
+    convert.add_argument("--out", help="output directory (default output/<file stem>)")
     convert.add_argument("--machine", help="machine_profile.yaml path")
     convert.add_argument("--config", help="pipeline_config.yaml path")
     convert.add_argument("--keep-dashed", action="store_true", help="keep dashed boxes")
@@ -939,6 +982,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--strip-placeholders", action="store_true", help="remove placeholder text"
     )
     convert.add_argument("--jitter", type=float, default=None, help="handwriting jitter 0..1")
+    convert.add_argument(
+        "--direct-print",
+        "--no-font-render",
+        dest="direct_print",
+        action="store_true",
+        default=False,
+        help="原样直打（不换字体）：跳过 .tfont 手写字体替换，保留 PDF / DOCX "
+        "原始字形，直接原位栅格化后单线化生成 G-code",
+    )
     convert.add_argument(
         "--char-spacing",
         type=float,

@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 import fitz
+import numpy as np
 
+from .docx_converter import convert_docx_to_pdf, is_docx_path
 from .formula_engine import FormulaEngine, TextSpan, extract_text_spans
 from .gcode_generator import GCodeGenerator
 from .handwrite_engine import HandwritingEngine
@@ -30,14 +32,48 @@ from .models import (
     PageConversionResult,
     PipelineConfig,
     Polyline,
+    bbox_intersection,
     bbox_of_points,
     save_layers_json,
 )
 from .path_optimizer import export_svg, layer_stats, optimize_layer
+from .skeleton_utils import skeletonize_and_trace
 from .text_editor_pipeline import layout_text_block
 from .vector_raster_engine import VectorRasterEngine, extract_drawings
 
 PT_TO_MM = 25.4 / 72.0
+
+#: PDF the pipeline writes when the caller hands it a ``.docx`` instead.
+DOCX_SOURCE_PDF_NAME = "_source_from_docx.pdf"
+
+
+def docx_source_pdf_path(output_dir: Union[str, Path]) -> Path:
+    """Where :func:`convert_pdf` stores the PDF rendered from a ``.docx``."""
+
+    return Path(output_dir) / DOCX_SOURCE_PDF_NAME
+
+
+def _attach_docx_stats(
+    results: Sequence["PageConversionResult"],
+    docx_path: Path,
+    docx_info: Dict[str, Any],
+) -> None:
+    """Record the originating DOCX (and the backend that rendered it) per page."""
+
+    for result in results:
+        result.stats["source_docx"] = str(docx_path)
+        result.stats["docx_backend"] = str(docx_info.get("backend", ""))
+        stats_path = result.stats_path
+        if not stats_path:
+            continue
+        path = Path(stats_path)
+        if not path.is_file():
+            continue
+        try:  # keep the JSON on disk in sync with the in-memory stats
+            with path.open("w", encoding="utf-8") as handle:
+                json.dump(result.stats, handle, ensure_ascii=False, indent=2)
+        except OSError:  # pragma: no cover - cosmetic only
+            pass
 
 
 def _normalise_configs(
@@ -207,12 +243,14 @@ def convert_pdf(
     workers: Optional[int] = None,
     parallel_backend: str = "auto",
 ) -> List[PageConversionResult]:
-    """Convert a PDF into per-page SVG, G-code and stats JSON files.
+    """Convert a PDF (or a ``.docx`` Word document) into per-page outputs.
 
     Parameters
     ----------
     pdf_path:
-        Input PDF.
+        Input PDF.  A ``.docx`` is accepted as well: it is first rendered to
+        ``output_dir/_source_from_docx.pdf`` (see
+        :mod:`src.docx_converter`) and then converted exactly like a normal PDF.
     output_dir:
         Directory for ``page_XX.svg``, ``page_XX.gcode`` and
         ``page_XX_stats.json``.
@@ -249,13 +287,47 @@ def convert_pdf(
         fall back to ``ThreadPoolExecutor`` when the process pool cannot start
         or a worker dies (``BrokenProcessPool`` / ``OSError`` / ``MemoryError``),
         which is common under tight Windows virtual memory.
+
+    Direct print (「原样直打（不换字体）」):
+        Set ``config.handwriting.direct_print = True`` (Web form field
+        ``direct_print`` / CLI ``--direct-print`` / ``--no-font-render``) to keep
+        the document's ORIGINAL typography: text spans are never re-laid-out with
+        ``.tfont`` handwriting faces.  The spans' union bbox is rasterised once at
+        ``config.formula.render_dpi`` (grayscale) and every span is sliced +
+        skeleton-traced in place (``meta.source == "direct_render"``).  Formula
+        regions, vector tables/lines, embedded images and every noise filter keep
+        working exactly as before; the :class:`HandwritingEngine` is only
+        instantiated when non-empty ``manual_overlays`` still need a font.
     """
     config, machine = _normalise_configs(pipeline_config, machine_profile)
     pdf_path = Path(pdf_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     if not pdf_path.is_file():
-        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+        raise FileNotFoundError(
+            f"{'DOCX' if is_docx_path(pdf_path) else 'PDF'} not found: {pdf_path}"
+        )
+
+    docx_source: Optional[Path] = None
+    docx_info: Optional[Dict[str, Any]] = None
+    if is_docx_path(pdf_path):
+        # ``.docx`` is not a PDF: render it to one first, then continue with the
+        # ordinary pipeline so every downstream feature behaves identically.
+        docx_source = pdf_path
+        if progress_callback is not None:
+            progress_callback(
+                {
+                    "percent": float(progress_range[0]),
+                    "current_page": 0,
+                    "total_pages": 0,
+                    "page_number": 0,
+                    "stage": "init",
+                    "message": "正在将 DOCX 文档转换为标准 PDF…",
+                    "elapsed_sec": 0.0,
+                }
+            )
+        pdf_path = docx_source_pdf_path(output_dir)
+        docx_info = convert_docx_to_pdf(docx_source, pdf_path)
 
     doc = fitz.open(str(pdf_path))
     try:
@@ -273,7 +345,16 @@ def convert_pdf(
         reporter = _ProgressReporter(
             progress_callback, len(page_numbers), progress_range
         )
-        reporter.emit("init", 0, 0, "加载 PDF 文档与 .tfont 字库…", reporter.start)
+        if config.handwriting.direct_print:
+            reporter.emit(
+                "init",
+                0,
+                0,
+                "加载 PDF 文档（原样直打：不加载、不替换手写字体）…",
+                reporter.start,
+            )
+        else:
+            reporter.emit("init", 0, 0, "加载 PDF 文档与 .tfont 字库…", reporter.start)
 
 
         total_selected = len(page_numbers)
@@ -284,7 +365,9 @@ def convert_pdf(
         results: List[PageConversionResult] = []
         if backend == "sequential" or n_workers <= 1:
             handwriting, vector_engine, formula_engine, gcode_generator = _make_engines(
-                config, machine
+                config,
+                machine,
+                want_handwriting=_wants_handwriting_engine(config, manual_overlays),
             )
             try:
                 for page_index, page_number in enumerate(page_numbers):
@@ -308,7 +391,8 @@ def convert_pdf(
                         )
                     )
             finally:
-                handwriting.close()
+                if handwriting is not None:
+                    handwriting.close()
         else:
             results = _convert_pages_parallel(
                 pdf_path=pdf_path,
@@ -323,6 +407,8 @@ def convert_pdf(
                 element_overrides=element_overrides,
             )
         last_page = page_numbers[-1] if page_numbers else 0
+        if docx_source is not None and docx_info is not None:
+            _attach_docx_stats(results, docx_source, docx_info)
         reporter.emit_done(
             last_page,
             f"转换完成：共 {len(results)} 页，已生成 SVG / G-code。",
@@ -333,16 +419,39 @@ def convert_pdf(
 
 
 def _make_engines(
-    config: PipelineConfig, machine: MachineProfile
-) -> Tuple[HandwritingEngine, VectorRasterEngine, FormulaEngine, GCodeGenerator]:
-    """Build the four per-page engines (cheap: fonts come from the global cache)."""
+    config: PipelineConfig,
+    machine: MachineProfile,
+    *,
+    want_handwriting: bool = True,
+) -> Tuple[Optional[HandwritingEngine], VectorRasterEngine, FormulaEngine, GCodeGenerator]:
+    """Build the per-page engines (cheap: fonts come from the global cache).
 
+    ``want_handwriting`` is False in direct-print mode without manual overlays:
+    no ``.tfont`` handwriting face is ever needed there, so the
+    :class:`HandwritingEngine` is not even instantiated.
+    """
+
+    handwriting = (
+        HandwritingEngine(config.handwriting, config.fonts)
+        if want_handwriting
+        else None
+    )
     return (
-        HandwritingEngine(config.handwriting, config.fonts),
+        handwriting,
         VectorRasterEngine(config.vector, config.noise_filter, config.images),
         FormulaEngine(config.formula),
         GCodeGenerator(machine),
     )
+
+
+def _wants_handwriting_engine(
+    config: PipelineConfig, manual_overlays: Optional[List[Dict[str, Any]]]
+) -> bool:
+    """``.tfont`` engine is skipped only for 原样直打 without manual overlays."""
+
+    if bool(config.handwriting.direct_print) and not (manual_overlays or []):
+        return False
+    return True
 
 
 PARALLEL_BACKENDS = ("auto", "process", "thread", "sequential")
@@ -404,8 +513,11 @@ def _convert_page_worker(payload: Dict[str, Any]) -> PageConversionResult:
     output_dir = Path(str(payload["output_dir"]))
     config: PipelineConfig = payload["config"]
     machine: MachineProfile = payload["machine"]
+    manual_overlays = payload.get("manual_overlays")
     handwriting, vector_engine, formula_engine, gcode_generator = _make_engines(
-        config, machine
+        config,
+        machine,
+        want_handwriting=_wants_handwriting_engine(config, manual_overlays),
     )
     doc = fitz.open(str(pdf_path))
     try:
@@ -423,12 +535,13 @@ def _convert_page_worker(payload: Dict[str, Any]) -> PageConversionResult:
             formula_engine=formula_engine,
             gcode_generator=gcode_generator,
             reporter=_ProgressReporter(None, 1),
-            manual_overlays=payload.get("manual_overlays"),
+            manual_overlays=manual_overlays,
             element_overrides=payload.get("element_overrides"),
         )
     finally:
         try:
-            handwriting.close()
+            if handwriting is not None:
+                handwriting.close()
         finally:
             doc.close()
 
@@ -560,7 +673,7 @@ def _convert_single_page(
     pdf_path: Path,
     config: PipelineConfig,
     machine: MachineProfile,
-    handwriting: HandwritingEngine,
+    handwriting: Optional[HandwritingEngine],
     vector_engine: VectorRasterEngine,
     formula_engine: FormulaEngine,
     gcode_generator: GCodeGenerator,
@@ -605,31 +718,58 @@ def _convert_single_page(
         "page_handwrite",
         page_index,
         page_number,
-        f"{label}：单线手写体排版与防溢出缩放…",
+        (
+            f"{label}：原样直打——保留文档原始字形，原位单线化（不替换字体）…"
+            if config.handwriting.direct_print
+            else f"{label}：单线手写体排版与防溢出缩放…"
+        ),
     )
     page_overrides = _resolve_page_element_overrides(
         element_overrides, page_number
     )
     text_spans = _select_text_spans(spans, formula_result, config, height_mm)
-    text_polylines, text_layouts, text_elements = _layout_text_spans(
-        handwriting,
-        text_spans,
-        config,
-        page_overrides=page_overrides,
-        page_width_mm=width_mm,
-    )
     missing_chars: Set[str] = set()
     system_chars: Set[str] = set()
     unresolved: Set[str] = set()
     fonts_used: Set[str] = set()
-    for layout in text_layouts:
-        missing_chars.update(layout.missing_chars)
-        system_chars.update(layout.system_fallback_chars)
-        unresolved.update(layout.unresolved_chars)
-        fonts_used.update(layout.fonts_used)
+    if config.handwriting.direct_print:
+        # 原样直打：never touch the .tfont handwriting engine.  The spans are
+        # sliced out of ONE high-resolution grayscale render of the original
+        # page and skeleton-traced in place, so the output reproduces the
+        # document's own typography.
+        exclusion_boxes = _direct_print_exclusions(page, spans, formula_result)
+        text_polylines, text_elements = _render_direct_text_spans(
+            page,
+            text_spans,
+            config,
+            page_overrides=page_overrides,
+            excluded_bboxes=exclusion_boxes,
+        )
+        text_layouts: List[Any] = []
+        fonts_used.add(
+            f"direct_print: original glyphs @{int(config.formula.render_dpi)}dpi "
+            "(no font render)"
+        )
+    else:
+        if handwriting is None:  # pragma: no cover - defensive
+            raise RuntimeError("非直打模式需要 HandwritingEngine，但引擎未初始化")
+        text_polylines, text_layouts, text_elements = _layout_text_spans(
+            handwriting,
+            text_spans,
+            config,
+            page_overrides=page_overrides,
+            page_width_mm=width_mm,
+        )
+        for layout in text_layouts:
+            missing_chars.update(layout.missing_chars)
+            system_chars.update(layout.system_fallback_chars)
+            unresolved.update(layout.unresolved_chars)
+            fonts_used.update(layout.fonts_used)
 
     overlay_infos: List[Dict[str, Any]] = []
     if manual_overlays:
+        if handwriting is None:  # pragma: no cover - defensive
+            raise RuntimeError("补字（manual overlays）需要手写引擎，但引擎未初始化")
         overlay_polylines, overlay_infos = _layout_manual_overlays(
             handwriting,
             manual_overlays,
@@ -969,6 +1109,9 @@ def _convert_single_page(
         "stats_path": str(stats_path),
         "layers_path": str(layers_path),
     }
+    if config.handwriting.direct_print:
+        # 原样直打 marker: no .tfont face was ever consulted for this page.
+        stats["direct_print"] = True
 
     with stats_path.open("w", encoding="utf-8") as handle:
         json.dump(stats, handle, ensure_ascii=False, indent=2)
@@ -1264,6 +1407,351 @@ def _layout_text_spans(
             }
         )
     return polylines, layouts, elements
+
+
+#: Pixel cap for the single-pass direct-print render.  Mirrors the FormulaEngine
+#: safety valve: an A4 page at 220 dpi is only ~4.7 M px, so this never triggers
+#: in practice -- it simply bounds the worst-case allocation on a huge page.
+_MAX_DIRECT_UNION_PIXELS = 25_000_000
+
+
+def _direct_slice_box(
+    span_box: BBox, neighbors: Sequence[BBox], pad: float, clearance: float
+) -> BBox:
+    """Grow ``span_box`` by ``pad`` mm, stopping short of neighbour spans.
+
+    The tiny pad recovers anti-aliased glyph edges without ever crossing onto an
+    adjacent span, so a traced span's crop never swallows its neighbour's ink.
+    """
+    x0, y0, x1, y1 = (float(v) for v in span_box)
+    left, top, right, bottom = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+    for nb in neighbors:
+        if nb is span_box:
+            continue
+        nb0, nb1, nb2, nb3 = (float(v) for v in nb)
+        # Horizontal neighbours (share the vertical band) cap left / right.
+        if nb3 > top and nb1 < bottom:
+            if nb2 <= x0:
+                left = max(left, min(x0, nb2 + clearance))
+            elif nb0 >= x1:
+                right = min(right, max(x1, nb0 - clearance))
+        # Vertical neighbours (share the horizontal band) cap top / bottom.
+        if nb2 > left and nb0 < right:
+            if nb3 <= y0:
+                top = max(top, min(y0, nb3 + clearance))
+            elif nb1 >= y1:
+                bottom = min(bottom, max(y1, nb1 - clearance))
+    if right <= left or bottom <= top:
+        return (x0, y0, x1, y1)
+    return (left, top, right, bottom)
+
+
+def _direct_print_exclusions(
+    page: Any,
+    spans: Sequence[TextSpan],
+    formula_result: Any,
+) -> List[BBox]:
+    """Bboxes painted white while tracing a direct-print span.
+
+    Every *other* text span, every detected formula region and every embedded
+    image is masked out; the caller carves the current span's own box back out so
+    touching characters are never clipped.  The span list intentionally includes
+    the currently rendered span too -- the per-span ``included`` carve-back removes
+    it from the mask.
+    """
+    boxes: List[BBox] = []
+    for span in spans:
+        boxes.append(tuple(float(v) for v in span.bbox_mm))  # type: ignore[arg-type]
+    for region in getattr(formula_result, "regions", []) or []:
+        boxes.append(tuple(float(v) for v in region.bbox_mm))  # type: ignore[arg-type]
+    try:
+        infos = page.get_image_info(xrefs=True)
+    except Exception:
+        infos = []
+    for info in infos:
+        bbox = info.get("bbox")
+        if not bbox:
+            continue
+        box = (
+            float(bbox[0]) * PT_TO_MM,
+            float(bbox[1]) * PT_TO_MM,
+            float(bbox[2]) * PT_TO_MM,
+            float(bbox[3]) * PT_TO_MM,
+        )
+        if box[2] - box[0] > 0.1 and box[3] - box[1] > 0.1:
+            boxes.append(box)
+    return boxes
+
+
+def _render_direct_text_spans(
+    page: Any,
+    spans: Sequence[TextSpan],
+    config: PipelineConfig,
+    *,
+    page_overrides: Optional[Dict[str, Dict[str, Any]]] = None,
+    excluded_bboxes: Optional[Sequence[BBox]] = None,
+) -> Tuple[List[Polyline], List[Dict[str, Any]]]:
+    """原样直打 (direct print): reproduce the page's *own* typography.
+
+    Unlike :func:`_layout_text_spans` this path never touches the
+    :class:`HandwritingEngine` / ``.tfont`` faces.  All enabled text spans are
+    rasterised ONCE at ``config.formula.render_dpi`` (with a per-span fallback if
+    the union would exceed :data:`_MAX_DIRECT_UNION_PIXELS`), then every span's
+    own crop is skeletonised into monoline ``text`` polylines.  Neighbouring
+    spans / formula regions / embedded images are painted white in each crop so
+    no ink is duplicated, while the span's own box is always carved back out.
+
+    Returns ``(polylines, elements)`` where ``elements`` uses the same schema as
+    the handwriting layout path (plus ``meta.source == "direct_render"`` on every
+    polyline) so the Web editor, ``page_XX_elements.json`` and the preview all
+    work unchanged.
+    """
+    overrides = page_overrides or {}
+    formula = config.formula
+    dpi = int(formula.render_dpi) or 220
+    zoom = dpi / 72.0
+    try:
+        page_rect = page.rect
+    except Exception:
+        page_rect = None
+
+    polylines: List[Polyline] = []
+    elements: List[Dict[str, Any]] = []
+
+    # -- pass 1: parse overrides + build the union of enabled spans ------------
+    all_boxes: List[BBox] = [tuple(float(v) for v in s.bbox_mm) for s in spans]  # type: ignore[misc]
+    renderable: List[Tuple[TextSpan, Dict[str, Any], float, float, float, float, float]] = []
+    for span in spans:
+        eid = f"text_{span.index}"
+        ov = overrides.get(eid, {})
+        enabled = bool(ov.get("enabled", True))
+        raw_size = ov.get("font_size_mm")
+        custom_size: Optional[float] = None
+        if raw_size not in (None, ""):
+            try:
+                val = float(raw_size)
+                if math.isfinite(val) and val > 0:
+                    custom_size = val
+            except (TypeError, ValueError):
+                custom_size = None
+        box_scale = _parse_positive_scale(ov.get("scale"), default=1.0)
+        dx_mm, dy_mm = _parse_dx_dy(ov)
+        if custom_size is not None and span.size_mm > 0:
+            effective_scale = custom_size / max(1e-6, float(span.size_mm))
+        else:
+            effective_scale = box_scale
+        renderable.append((span, ov, enabled, effective_scale, dx_mm, dy_mm, custom_size or 0.0))
+
+    # Union clip: only the *enabled, non-blank* spans get rasterised.
+    union: Optional[fitz.Rect] = None
+    for span, _ov, enabled, _scale, _dx, _dy, _cs in renderable:
+        if not enabled or not str(span.text or "").strip():
+            continue
+        rect = fitz.Rect(
+            span.bbox_mm[0] / PT_TO_MM,
+            span.bbox_mm[1] / PT_TO_MM,
+            span.bbox_mm[2] / PT_TO_MM,
+            span.bbox_mm[3] / PT_TO_MM,
+        )
+        if page_rect is not None:
+            rect = rect & page_rect
+        if rect.is_empty:
+            continue
+        union = rect if union is None else (union | rect)
+
+    union_image: Optional[np.ndarray] = None
+    union_bbox: Optional[BBox] = None
+    if union is not None:
+        est_pixels = (union.width * zoom + 1.0) * (union.height * zoom + 1.0)
+        if est_pixels <= _MAX_DIRECT_UNION_PIXELS:
+            try:
+                pixmap = page.get_pixmap(
+                    clip=union, dpi=dpi, colorspace=fitz.csGRAY, alpha=False
+                )
+                samples = np.frombuffer(pixmap.samples, dtype=np.uint8)
+                arr = samples.reshape(pixmap.height, pixmap.width).copy()
+                ux0 = float(pixmap.x) / zoom * PT_TO_MM
+                uy0 = float(pixmap.y) / zoom * PT_TO_MM
+                union_image = arr
+                union_bbox = (
+                    ux0,
+                    uy0,
+                    ux0 + pixmap.width / zoom * PT_TO_MM,
+                    uy0 + pixmap.height / zoom * PT_TO_MM,
+                )
+            except Exception:
+                union_image, union_bbox = None, None
+
+    def _slice_crop(box: BBox):
+        """Return ``(image, origin_x, origin_y, pitch_x, pitch_y)`` for ``box``."""
+        if union_image is not None and union_bbox is not None:
+            (
+                image,
+                _sub_bbox,
+                origin_x,
+                origin_y,
+                pitch_x,
+                pitch_y,
+            ) = FormulaEngine._slice_page_image(union_image, union_bbox, box)
+            if image is None or image.size == 0:
+                return None
+            return (image, origin_x, origin_y, pitch_x, pitch_y)
+        # Per-span fallback: render exactly this (tiny) box.
+        clip = fitz.Rect(
+            box[0] / PT_TO_MM,
+            box[1] / PT_TO_MM,
+            box[2] / PT_TO_MM,
+            box[3] / PT_TO_MM,
+        )
+        if page_rect is not None:
+            clip = clip & page_rect
+        if clip.is_empty:
+            return None
+        try:
+            pm = page.get_pixmap(
+                clip=clip, dpi=dpi, colorspace=fitz.csGRAY, alpha=False
+            )
+            image = np.frombuffer(pm.samples, dtype=np.uint8).reshape(
+                pm.height, pm.width
+            ).copy()
+        except Exception:
+            return None
+        if image.size == 0 or pm.width <= 0 or pm.height <= 0:
+            return None
+        pitch = PT_TO_MM / zoom
+        origin_x = float(pm.x) * pitch
+        origin_y = float(pm.y) * pitch
+        return (image, origin_x, origin_y, pitch, pitch)
+
+    def _slice_neighbours(span: TextSpan) -> List[BBox]:
+        return [box for box in all_boxes if box != tuple(float(v) for v in span.bbox_mm)]
+
+    # -- pass 2: crop + skeletonise each enabled span --------------------------
+    for span, ov, enabled, effective_scale, dx_mm, dy_mm, custom_size in renderable:
+        orig_box: BBox = tuple(float(v) for v in span.bbox_mm)  # type: ignore[assignment]
+        rendered_bbox: BBox = orig_box
+        poly_count = 0
+        text = str(span.text or "")
+        effective_size = (
+            float(custom_size)
+            if custom_size
+            else float(span.size_mm) * effective_scale
+        )
+
+        if enabled and text.strip():
+            crop_box = _direct_slice_box(orig_box, _slice_neighbours(span), pad=0.25, clearance=0.2)
+            crop = _slice_crop(crop_box)
+            if crop is not None:
+                image, origin_x, origin_y, pitch_x, pitch_y = crop
+                sub_box = (
+                    origin_x,
+                    origin_y,
+                    origin_x + image.shape[1] * pitch_x,
+                    origin_y + image.shape[0] * pitch_y,
+                )
+                # Mask every other text span / formula region / embedded image
+                # that touches this crop; the current span's own box is carved
+                # back out so touching characters inside it are never clipped.
+                excluded = [
+                    box
+                    for box in (excluded_bboxes or ())
+                    if bbox_intersection(sub_box, box) is not None
+                ]
+                masked = FormulaEngine._mask_excluded_pixels(
+                    image,
+                    sub_box,
+                    excluded,
+                    (orig_box,),
+                )
+
+                def to_world(
+                    px: float,
+                    py: float,
+                    _ox: float = origin_x,
+                    _oy: float = origin_y,
+                    _sx: float = pitch_x,
+                    _sy: float = pitch_y,
+                ) -> Tuple[float, float]:
+                    return (_ox + (px + 0.5) * _sx, _oy + (py + 0.5) * _sy)
+
+                strokes = skeletonize_and_trace(
+                    masked,
+                    to_world,
+                    dark_threshold=float(formula.binary_threshold),
+                    min_component_px=2,
+                    min_length_mm=min(0.35, float(formula.min_polyline_length_mm)),
+                    simplify_tolerance_mm=float(formula.simplify_tolerance_mm),
+                    # "原样直打" shares the formula engine's continuity knobs so the
+                    # original typography comes out as silky continuous strokes too.
+                    close_gaps=bool(getattr(formula, "close_hairline_gaps", False)),
+                    prune_spur_px=int(getattr(formula, "prune_spur_px", 0) or 0),
+                    smooth_iterations=int(getattr(formula, "smooth_iterations", 0) or 0),
+                    chain_junctions=bool(getattr(formula, "chain_junctions", False)),
+                    chain_max_gap_mm=float(getattr(formula, "chain_max_gap_mm", 0.35)),
+                    chain_max_turn_deg=float(getattr(formula, "chain_max_turn_deg", 70.0)),
+                    chain_absorb_short_mm=float(getattr(formula, "chain_absorb_short_mm", 0.0) or 0.0),
+                )
+                span_polylines: List[Polyline] = []
+                for stroke in strokes:
+                    poly = Polyline(
+                        points=stroke,
+                        layer="text",
+                        meta={"source": "direct_render", "span_index": int(span.index)},
+                    )
+                    span_polylines.append(poly)
+                if (
+                    abs(effective_scale - 1.0) > 1e-6
+                    or abs(dx_mm) > 1e-6
+                    or abs(dy_mm) > 1e-6
+                ):
+                    span_polylines = [
+                        _transform_polyline(pl, orig_box, effective_scale, dx_mm, dy_mm)
+                        for pl in span_polylines
+                    ]
+                polylines.extend(span_polylines)
+                poly_count = len(span_polylines)
+                rendered_bbox = _transform_bbox(
+                    orig_box, effective_scale, dx_mm, dy_mm
+                )
+            else:
+                rendered_bbox = _transform_bbox(
+                    orig_box, effective_scale, dx_mm, dy_mm
+                )
+        else:
+            rendered_bbox = _transform_bbox(orig_box, effective_scale, dx_mm, dy_mm)
+
+        preview_text = text.strip()
+        short_label = preview_text[:28] + ("…" if len(preview_text) > 28 else "")
+        is_modified = (
+            bool(custom_size)
+            or abs(effective_scale - 1.0) > 1e-6
+            or abs(dx_mm) > 1e-6
+            or abs(dy_mm) > 1e-6
+        )
+        elements.append(
+            {
+                "id": f"text_{span.index}",
+                "kind": "text",
+                "span_index": int(span.index),
+                "label": short_label or "(空文本)",
+                "text": text,
+                "original_text": span.text,
+                "bbox_mm": [round(float(v), 3) for v in rendered_bbox],
+                "original_bbox_mm": [round(float(v), 3) for v in orig_box],
+                "origin_mm": [round(float(v), 3) for v in span.origin_mm],
+                "font": span.font,
+                "font_size_mm": round(float(effective_size), 3),
+                "original_font_size_mm": round(float(span.size_mm), 3),
+                "scale": round(float(effective_scale), 4),
+                "size_pt": round(float(effective_size) / PT_TO_MM, 2),
+                "dx_mm": round(dx_mm, 3),
+                "dy_mm": round(dy_mm, 3),
+                "enabled": enabled,
+                "modified": bool(is_modified or not enabled),
+                "polylines": poly_count,
+            }
+        )
+    return polylines, elements
 
 
 def _optimise_layers(

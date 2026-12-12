@@ -35,6 +35,9 @@ _LAZY_ATTRS = {
     "GrblSender": (".grbl_sender", "GrblSender"),
     "JobStatus": (".grbl_sender", "JobStatus"),
     "list_serial_ports": (".grbl_sender", "list_serial_ports"),
+    "convert_docx_to_pdf": (".docx_converter", "convert_docx_to_pdf"),
+    "is_docx_path": (".docx_converter", "is_docx_path"),
+    "SUPPORTED_DOC_EXTENSIONS": (".docx_converter", "SUPPORTED_DOC_EXTENSIONS"),
 }
 
 __all__ = [
@@ -47,6 +50,9 @@ __all__ = [
     "PageConversionResult",
     "PipelineConfig",
     "Polyline",
+    "SUPPORTED_DOC_EXTENSIONS",
+    "convert_docx_to_pdf",
+    "is_docx_path",
     "list_serial_ports",
     "load_machine_profile",
     "load_pipeline_config",

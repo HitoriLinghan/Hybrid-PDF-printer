@@ -58,7 +58,11 @@ formula:
   # handwriting .tfont instead of being re-traced from a page raster.  Display
   # equations, fractions, radicals and matrices always stay in the formula path.
   offload_simple_inline: true
-  binary_threshold: 0.68
+  # 0.74 (was 0.68): 0.68 cuts thin anti-aliased Computer Modern (CMMI/CMR)
+  # hairlines into disconnected dots before skeletonisation, which is the primary
+  # source of choppy strokes.  0.74 recovers the faint edge pixels without
+  # thickening the heavy strokes.
+  binary_threshold: 0.74
   cluster_pad_mm: 2.0
   merge_gap_mm: 5.0
   same_line_merge_gap_mm: 30.0
@@ -78,9 +82,30 @@ formula:
     - "TeX"
   math_symbols: "∫∬∭∑∏√∞≤≥≠≈∂∇⊕⊗∈∀∃∅"
   min_region_area_mm2: 3.0
-  min_polyline_length_mm: 0.5
+  # 0.35 mm (was 0.5) so real short marks survive -- decimal points ".", minus
+  # "-", accents and the tiny bars of "=" / fraction rules.  The noise those
+  # fragments used to create is now removed by spur pruning instead.
+  min_polyline_length_mm: 0.35
   simplify_tolerance_mm: 0.05
   consume_vector_pad_mm: 1.0
+  # ---- 笔画连续性（消除碎笔抬刀） -------------------------------------------
+  # 1 px 发丝断裂修补：二值化后先做一次温和的闭合，把被抗锯齿打断的细笔画重新
+  # 连上；只补“对侧都有墨”的单像素缺口，绝不把相邻字符粘在一起。
+  close_hairline_gaps: true
+  # 剪掉骨架上 ≤3 px 的死端毛刺（衬线角、笔画加粗处）。这些毛刺把平滑曲线变成
+  # degree-3 交叉点，是"每个字母被切成 3–6 段"的元凶。
+  prune_spur_px: 3
+  # 拉普拉斯平滑次数：抹掉像素栅格带来的 45°/90° 锯齿，端点保持不动，
+  # 因此不会把交叉点拉开，也不会磨圆真正的转角。
+  smooth_iterations: 1
+  # 把被交叉点强行切开的“切线连续”片段重新串成一笔，这是减少抬笔的关键。
+  chain_junctions: true
+  chain_max_gap_mm: 0.35
+  chain_max_turn_deg: 72.0
+  # 吸收"贴着主干的残渣"：交叉点团簇会留下短笔头，它的端点已经落在相邻笔画上，
+  # 于是把这段笔头以"过去再回来"的方式并入那一笔——不产生任何脱离骨架的新墨，
+  # 只是省掉一次抬笔。设为 0 可退回严格的"仅切线连续才串联"行为。
+  chain_absorb_short_mm: 2.0
 
 handwriting:
   font_size_scale: 1.0
@@ -103,6 +128,10 @@ handwriting:
   baseline_clamp: true
   max_scale: 1.0
   line_spacing: 1.15
+  # 原样直打（不换字体）：true 时 PDF / DOCX 文本不再替换为 .tfont 手写字体，
+  # 而是保留文档原始字形，直接原位栅格化后骨架化为单线 G-code。
+  # 等价于 Web 工作台的“原样直打（不换字体）”按钮 / CLI 的 --direct-print。
+  direct_print: false
 
 paths:
   dedupe_tolerance_mm: 0.08

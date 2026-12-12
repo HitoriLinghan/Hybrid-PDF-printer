@@ -1074,6 +1074,13 @@ class FormulaEngine:
             min_component_px=2,
             min_length_mm=self.config.min_polyline_length_mm,
             simplify_tolerance_mm=self.config.simplify_tolerance_mm,
+            close_gaps=bool(getattr(self.config, "close_hairline_gaps", False)),
+            prune_spur_px=int(getattr(self.config, "prune_spur_px", 0) or 0),
+            smooth_iterations=int(getattr(self.config, "smooth_iterations", 0) or 0),
+            chain_junctions=bool(getattr(self.config, "chain_junctions", False)),
+            chain_max_gap_mm=float(getattr(self.config, "chain_max_gap_mm", 0.35)),
+            chain_max_turn_deg=float(getattr(self.config, "chain_max_turn_deg", 70.0)),
+            chain_absorb_short_mm=float(getattr(self.config, "chain_absorb_short_mm", 0.0) or 0.0),
         )
         return [
             Polyline(

@@ -6,12 +6,30 @@
 
 ## 核心特性
 
+### 0. Word `.docx` 直接书写（CLI + Web 同支持）
+- **上传即用**：`convert` 与 Web 工作台的「上传源文档」同时接受 **`.pdf` 与 `.docx`**；Word 文档会先渲染成标准 A4 PDF，再走完全相同的清洗 / 手写 / 公式 / 表格 / 预览 / 串口流程，元素拖拽、批量缩放、懒加载分页、叠合预览、COM9 直发等能力对 `.docx` 作业同样有效。
+- **三级转换后端**（`src/docx_converter.py`，`backend="auto"` 依次尝试）：
+  1. **LibreOffice**：检测到 `soffice` / `libreoffice`（含 `C:\Program Files[ (x86)]\LibreOffice\program\soffice.exe`）时无头转换；
+  2. **Word / WPS COM**（仅 Windows）：注册表 / 安装路径快速探测 `Word.Application`、`KWPS.Application`，用 PowerShell COM 的 `ExportAsFixedFormat(..., 17)` 导出，严格受超时约束并在 `finally` 中关闭文档与退出进程；
+  3. **内置纯 Python 渲染器**：`zipfile` + `xml.etree.ElementTree` 解析 OOXML，用已安装的 PyMuPDF 直接排版 A4 PDF，**零额外依赖、任何机器都能用**。支持 `w:sectPr` 页面尺寸与页边距（twips）、`styles.xml` 标题字号/加粗、对齐、项目符号、显式换行与分页符、OMML 公式（分式 `num/den`、上下标 `base^sup` / `base_sub`、根号 `√(…)`、n 元运算符、定界符）、内嵌图片（`wp:extent` EMU 换算 + 等比裁剪）、以及带 `w:gridSpan` / `w:vMerge` 合并单元格的表格（按行自动分页并绘制单元格边框），全文使用系统中文字体（微软雅黑 / 宋体 / 黑体，兜底 `china-s`）测量换行。
+- **旧版 `.doc`**：Web 端会明确提示“请先在 Word/WPS 中另存为 `.docx` 或 `.pdf`”；`src/docx_converter.py` 也可单独作为库调用：
+
+  ```python
+  from src.docx_converter import convert_docx_to_pdf
+  info = convert_docx_to_pdf("report.docx", "out/report.pdf")  # backend / page_count / tables ...
+  ```
+
+  也可命令行单独运行：`.venv\Scripts\python.exe -m src.docx_converter 报告.docx out/报告.pdf --backend auto`。
+
+- **探测开销只付一次**：`auto` 模式若本机 Office COM 不可用（未安装、被服务会话拦截或超时），该结论会在进程内缓存，后续上传直接走可用后端，不再重复等待；返回结果的 `fallback_notes` 会记录每个后端的尝试结论。若希望完全跳过外部探测，设置环境变量 `HYBRID_DOCX_BACKEND=builtin`（Web 工作台与 CLI 都生效）。
+
 ### 1. 混合 PDF 清洗与单线手写转换
 - **三级字库手写引擎**：内置 374 套单线手写 `.tfont` 字库 + 符号兜底字库 + 系统字体缺字自动骨架化兜底，支持手写自然抖动、字距倍率、汉字最小步进调节与防溢出排版。
 - **智能噪音清洗**：一键过滤虚线框、浅底纹、页眉页脚与留白占位符，完整保留表格边框、流程图连线与细线坐标轴（含裁剪组内纯水平/垂直细线）。
 - **复杂数学公式原位单线化**：自动识别分式、求和（$\sum$）、积分（$\int$）、根号、矩阵与上下标公式块，在原位 220 DPI 整页一次渲染并按区域切片骨架化为单线矢量，精准不错位；简单行内数学则交给手写体 .tfont 绘制。
 - **矢量与嵌入式位图处理**：支持矢量去重、共线合并、最近邻路径优化；嵌入式线稿自动骨架化，灰度图支持交叉排线。
 - **纯手动文字编辑 & PDF 补字填空**：支持直接输入多段文字自动换行分页生成手写 G-code，也支持在 PDF 叠合图上点选坐标定点补字。
+- **原样直打（不换字体）**：Web 顶栏「原样直打（不换字体）」按钮、API `direct_print=true`、CLI `--direct-print`（别名 `--no-font-render`）与配置项 `handwriting.direct_print` — 跳过 `.tfont` 手写字体替换，保留 PDF / DOCX **原始排版字形**，整页单次高分辨率栅格化后按文本 span 原位切片骨架化为单线 G-code（公式 / 表格 / 图片与噪音清洗逻辑完全不变）。
 
 ### 2. 画布交互自由排版与等比例缩放
 - **矩形框直接拖拽编辑（无繁琐列表）**：PDF 导入后在预览画布上自动标注文本、公式、矢量图、图片矩形框，支持拖动框内调整位置、拖动四角手柄严格等比例缩放、方向键微调、`Delete` 隐藏/恢复，松手自动重绘当前页。
@@ -57,6 +75,16 @@
 ```powershell
 # 1. PDF 转换为 SVG / G-code / 预览图 / 离线回放
 .venv\Scripts\python.exe cli.py convert samples/demo_mixed_report.pdf --out output/demo
+
+# 1b. Word .docx 同样直接可转：先渲染成 output/<stem>/_source_from_docx.pdf，再走完全相同的 PDF 流程
+.venv\Scripts\python.exe cli.py convert "C:\报告\实验报告.docx" --pages 1-2 --out output/docx_demo
+# 需要固定渲染后端时（auto / libreoffice / office_com / builtin）：
+$env:HYBRID_DOCX_BACKEND = "builtin"   # 未装 Office 时最快且结果最稳定
+
+# 1c. 原样直打（不换字体）：跳过 .tfont 手写替换，直接保留 PDF / DOCX 原始字形单线化
+#     （Web 工作台对应顶栏「原样直打（不换字体）」按钮，配置项 handwriting.direct_print）
+.venv\Scripts\python.exe cli.py convert samples/demo_mixed_report.pdf --direct-print --out output/direct
+.venv\Scripts\python.exe cli.py convert "C:\报告\实验报告.docx" --no-font-render --pages 1 --out output/direct_docx
 
 # 指定页码、字体、原点参照与整页等比缩放
 .venv\Scripts\python.exe cli.py convert samples/taylor_formula_test.pdf --pages 1 --origin top_left --origin-ref ink_bounds --scale 1.0 --out output/taylor
@@ -118,6 +146,7 @@ hybrid_pdf_plotter/
 │  └─ pipeline_config.yaml          # 字库、过滤、公式识别、手写抖动与路径优化参数
 ├─ src/
 │  ├─ models.py                     # 坐标变换、折线与配置数据模型
+│  ├─ docx_converter.py             # .docx → PDF（LibreOffice / Word·WPS COM / 内置纯 Python 渲染器）
 │  ├─ pdf_pipeline.py               # PDF 混合解析与逐元素缩放/平移管线
 │  ├─ handwrite_engine.py           # 三级手写字库排版与自然抖动引擎
 │  ├─ formula_engine.py             # 数学公式块识别与 220 DPI 整页单次渲染单线化
@@ -134,7 +163,7 @@ hybrid_pdf_plotter/
 ├─ samples/                         # 内置示例 PDF 与公式测试样例
 ├─ fonts_tfont/                     # 374 套单线手写 .tfont 字库
 ├─ fonts_fallback/                  # 默认符号兜底字库
-└─ tests/                           # 全链路自动化测试（127 项）
+└─ tests/                           # 全链路自动化测试（171 项）
 ```
 
 ---

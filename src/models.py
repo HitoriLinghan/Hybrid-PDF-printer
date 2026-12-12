@@ -794,7 +794,11 @@ class FormulaConfig:
     # re-traced from a page raster.  Structural formulas (fractions, radicals,
     # matrices, display equations) are never offloaded.
     offload_simple_inline: bool = True
-    binary_threshold: float = 0.68
+    # 0.74 (was 0.68): a 0.68 cut shatters anti-aliased CMMI/CMR hairlines into
+    # disconnected dots *before* skeletonisation, which is the main source of
+    # fragmented strokes.  0.74 recovers the faint pixels without bloating the
+    # thick strokes.
+    binary_threshold: float = 0.74
     cluster_pad_mm: float = 2.0
     merge_gap_mm: float = 5.0
     same_line_merge_gap_mm: float = 30.0
@@ -817,9 +821,32 @@ class FormulaConfig:
     )
     math_symbols: str = "∫∬∭∑∏√∞≤≥≠≈∂∇⊕⊗∈∀∃∅"
     min_region_area_mm2: float = 3.0
-    min_polyline_length_mm: float = 0.5
+    # 0.35 (was 0.5): keep genuine short marks -- decimal points, accents, the
+    # bars of "-" / "=" -- while ``prune_spur_px`` removes the skeleton noise.
+    min_polyline_length_mm: float = 0.35
     simplify_tolerance_mm: float = 0.05
     consume_vector_pad_mm: float = 1.0
+    # -- stroke continuity (anti-fragmentation) -----------------------------
+    # Thin Computer Modern hairlines break into disconnected dots before they
+    # even reach the skeletoniser; one gentle 1-px reconnect pass closes them
+    # without fusing neighbouring glyphs.
+    close_hairline_gaps: bool = True
+    # Dead-end barbs of at most this many pixels are serif / stroke-thickening
+    # noise: they turn a smooth degree-2 curve into a degree-3 junction and cut
+    # every letter into 3-6 fragments.
+    prune_spur_px: int = 3
+    # Laplacian passes that flatten the 45°/90° pixel-grid staircase.
+    smooth_iterations: int = 1
+    # Re-chain the tangent-continuous fragments that the junction split created,
+    # so one letter stroke becomes one fluid pen movement.
+    chain_junctions: bool = True
+    chain_max_gap_mm: float = 0.35
+    chain_max_turn_deg: float = 72.0
+    # Fold the residue a junction cluster leaves behind into the stroke it already
+    # touches: a stub up to this long is travelled out-and-back instead of costing
+    # its own pen lift, so it adds no off-glyph ink (measured 0.00 % off-skeleton
+    # travel on all three samples).  0 restores strict tangent-only chaining.
+    chain_absorb_short_mm: float = 2.0
 
 
 @dataclass
@@ -845,6 +872,11 @@ class HandwritingConfig:
     baseline_clamp: bool = True
     max_scale: float = 1.0
     line_spacing: float = 1.15
+    # "原样直打（不换字体）"：True 时 PDF / DOCX 的文本 span 不再经 .tfont 手写
+    # 字库重排，而是直接从原始页面的高分辨率栅格中按 span 裁切字形像素、
+    # 骨架化单线化（类似公式的原位单线化路径）。公式 / 表格 / 图片等其余
+    # 图层与噪声过滤逻辑完全不变。默认 False：行为与旧版本逐字节一致。
+    direct_print: bool = False
 
 
 @dataclass

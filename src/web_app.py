@@ -2,7 +2,8 @@
 
 FastAPI backend + one self-contained HTML page (inline CSS/JS, no CDN):
 
-* upload a PDF or load ``samples/demo_mixed_report.pdf``;
+* upload a PDF / Word ``.docx`` (rendered to PDF first) or load
+  ``samples/demo_mixed_report.pdf``;
 * search / select among the 374 migrated ``.tfont`` handwriting fonts;
 * toggle dashed-box / light-fill / footer / placeholder filters;
 * tune natural jitter, page range and GRBL Z-axis parameters;
@@ -45,6 +46,11 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from .calibration_card import build_calibration_card
+from .docx_converter import (
+    SUPPORTED_DOC_EXTENSIONS,
+    convert_docx_to_pdf,
+    is_docx_path,
+)
 from .gcode_generator import GCodeGenerator
 from .gcode_previewer import GCodePreviewer, build_preview_index, simulate_gcode
 from .grbl_sender import (
@@ -835,6 +841,61 @@ def _pdf_page_count(pdf_path: Path) -> int:
         return 0
 
 
+# ---------------------------------------------------------------------------
+# .docx uploads: the workbench speaks PDF internally, so a Word document is
+# rendered into ``job_dir/input.pdf`` first and every PDF feature (element
+# editing, box drag / resize, batch scale, lazy pages, overlay preview, COM9
+# streaming) then behaves exactly like it does for a native PDF upload.
+# ---------------------------------------------------------------------------
+LEGACY_DOC_HINT = "暂不支持旧版 .doc 格式，请先在 Word/WPS 中另存为 .docx 或 .pdf 后再上传"
+UNSUPPORTED_UPLOAD_HINT = "仅支持 .pdf 或 .docx 文件"
+DOCX_CONVERT_STAGE = "docx_convert"
+DOCX_CONVERT_MESSAGE = "正在将 DOCX 文档转换为标准 A4 PDF…"
+
+
+def _upload_suffix(filename: Optional[str]) -> str:
+    """Validate an upload name and return its lowercase suffix (``.pdf``/``.docx``)."""
+
+    name = (filename or "").strip().lower()
+    if name.endswith(".doc"):
+        raise HTTPException(status_code=400, detail=LEGACY_DOC_HINT)
+    if not name.endswith(SUPPORTED_DOC_EXTENSIONS):
+        raise HTTPException(status_code=400, detail=UNSUPPORTED_UPLOAD_HINT)
+    return Path(name).suffix
+
+
+def _render_docx_to_pdf(docx_path: Path, pdf_path: Path) -> Dict[str, Any]:
+    """DOCX -> PDF for a job directory; ``ValueError`` stays visible to callers."""
+
+    return convert_docx_to_pdf(docx_path, pdf_path)
+
+
+async def _stage_upload_document(
+    pdf: UploadFile, job_dir: Path
+) -> Tuple[Path, Optional[Path], str]:
+    """Validate + persist an upload into ``job_dir``.
+
+    Returns ``(pdf_path, docx_path, display_name)``.  ``docx_path`` is set when
+    the operator uploaded a Word document; the caller then renders it onto
+    ``pdf_path`` either right away (sync API) or inside the background task.
+    """
+
+    suffix = _upload_suffix(pdf.filename)
+    data = await pdf.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="上传的文件为空")
+    if len(data) > 80 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="文件超过 80 MB 限制")
+    display_name = Path(pdf.filename or f"input{suffix}").name
+    if is_docx_path(pdf.filename or ""):
+        docx_path = job_dir / "input.docx"
+        docx_path.write_bytes(data)
+        return job_dir / "input.pdf", docx_path, display_name
+    pdf_path = job_dir / "input.pdf"
+    pdf_path.write_bytes(data)
+    return pdf_path, None, display_name
+
+
 def _public_pages(job: str, pages: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return pages
 
@@ -1085,6 +1146,7 @@ def _run_convert_job(
         "source_pdf": pdf_path.name,
         "machine": machine.to_dict(),
         "lazy_pages": False,
+        "direct_print": bool(config.handwriting.direct_print),
         "total_pages": len(payload_pages),
     }
 
@@ -1421,6 +1483,7 @@ def _run_lazy_convert_job(
         "source_pdf": pdf_path.name,
         "machine": machine.to_dict(),
         "lazy_pages": True,
+        "direct_print": bool(config.handwriting.direct_print),
         "total_pages": len(target),
         "ready_pages": [first_page],
         "pending_pages": list(remaining),
@@ -1490,6 +1553,7 @@ def _build_convert_form(
     z_speed: float,
     feed_rate: float,
     dwell_down_sec: float,
+    direct_print: bool = False,
     rapid_rate: Optional[float] = None,
     flip_x: Optional[bool] = None,
     flip_y: Optional[bool] = None,
@@ -1511,6 +1575,10 @@ def _build_convert_form(
     config.handwriting.jitter_strength = max(0.0, min(1.0, float(jitter)))
     config.handwriting.char_spacing_factor = max(0.25, min(3.0, float(char_spacing)))
     config.handwriting.cjk_min_advance_ratio = max(0.0, min(2.0, float(cjk_min_advance)))
+    # 原样直打（不换字体）：跳过 .tfont 手写替换，直接单线化文档原始字形。
+    # Stored on the config so lazy pages / ensure_page / update_elements /
+    # remap_axes all inherit it automatically via ``job["config"]``.
+    config.handwriting.direct_print = bool(direct_print)
     selected_font = _resolve_font(font)
     if selected_font is not None:
         config.fonts.primary_font = str(selected_font)
@@ -1539,6 +1607,9 @@ def _build_convert_form(
         if not math.isfinite(sc) or sc <= 0.0:
             raise HTTPException(status_code=400, detail="等比例缩放倍率必须为有限正数")
         machine.content_scale = sc
+    if config.handwriting.direct_print:
+        # Direct print never applies a handwriting font: label it clearly.
+        return config, machine, "原样直打（不换字体）"
     return config, machine, Path(config.fonts.primary_font).name
 
 
@@ -1552,10 +1623,37 @@ def _run_convert_task(
     font_name: str,
     manual_overlays: Optional[List[Dict[str, Any]]] = None,
     lazy_pages: bool = False,
+    docx_path: Optional[Path] = None,
+    source_display: Optional[str] = None,
 ) -> None:
-    """Background thread: PDF conversion 0-70%, previews 70-100%."""
+    """Background thread: PDF conversion 0-70%, previews 70-100%.
+
+    ``docx_path`` renders the uploaded Word document into ``pdf_path`` inside
+    this thread (reported as the ``docx_convert`` progress stage) so the HTTP
+    response returns immediately even for a ``.docx`` upload.
+    """
 
     try:
+        if docx_path is not None:
+            _update_convert_task(
+                task_id,
+                status="running",
+                percent=0.0,
+                stage=DOCX_CONVERT_STAGE,
+                message=DOCX_CONVERT_MESSAGE,
+            )
+            _render_docx_to_pdf(Path(docx_path), Path(pdf_path))
+            rendered_pages = _pdf_page_count(Path(pdf_path))
+            _update_convert_task(
+                task_id,
+                status="running",
+                stage=DOCX_CONVERT_STAGE,
+                **({"total_pages": rendered_pages} if rendered_pages else {}),
+                message=(
+                    f"DOCX 已转换为 {rendered_pages} 页标准 A4 PDF，正在解析页面元素…"
+                ),
+            )
+
         _update_convert_task(
             task_id,
             status="running",
@@ -1616,6 +1714,8 @@ def _run_convert_task(
                 manual_overlays=manual_overlays,
             )
             result["font"] = font_name
+            if source_display:
+                result["source_pdf"] = source_display
             first_page = int(target_pages[0])
             _update_convert_task(
                 task_id,
@@ -1645,6 +1745,8 @@ def _run_convert_task(
             manual_overlays=manual_overlays,
         )
         result["font"] = font_name
+        if source_display:
+            result["source_pdf"] = source_display
         page_total = len(result.get("pages") or [])
         _update_convert_task(
             task_id,
@@ -1928,12 +2030,19 @@ async def api_convert(
     origin_reference: Optional[str] = Form(default=None),
     content_scale: Optional[float] = Form(default=None),
     manual_overlays: str = Form(default=""),
+    direct_print: bool = Form(default=False),
 ) -> JSONResponse:
     use_sample = _truthy(sample)
     if pdf is None and not use_sample:
-        raise HTTPException(status_code=400, detail="请上传 PDF，或勾选使用内置示例 PDF")
-    if not use_sample and pdf is not None and not (pdf.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="仅支持 .pdf 文件")
+        raise HTTPException(
+            status_code=400, detail="请上传 PDF / DOCX，或勾选使用内置示例 PDF"
+        )
+    source_display = ""
+    docx_path: Optional[Path] = None
+    if not use_sample and pdf is not None:
+        # Rejects legacy .doc and every other extension with a friendly 400.
+        _upload_suffix(pdf.filename)
+        source_display = Path(pdf.filename or "input.pdf").name
 
     page_numbers = _validate_convert_options(
         pages, z_up, z_down, z_speed, feed_rate, rapid_rate
@@ -1948,15 +2057,12 @@ async def api_convert(
             if not SAMPLE_PDF.is_file():
                 raise HTTPException(status_code=404, detail="内置示例 PDF 不存在")
             pdf_path = SAMPLE_PDF
+            source_display = source_display or SAMPLE_PDF.name
         else:
             assert pdf is not None
-            pdf_path = job_dir / "input.pdf"
-            data = await pdf.read()
-            if not data:
-                raise HTTPException(status_code=400, detail="上传的 PDF 为空")
-            if len(data) > 80 * 1024 * 1024:
-                raise HTTPException(status_code=413, detail="PDF 超过 80 MB 限制")
-            pdf_path.write_bytes(data)
+            pdf_path, docx_path, source_display = await _stage_upload_document(
+                pdf, job_dir
+            )
 
         config, machine, font_name = _build_convert_form(
             remove_dashed=remove_dashed,
@@ -1973,6 +2079,7 @@ async def api_convert(
             feed_rate=feed_rate,
             rapid_rate=rapid_rate,
             dwell_down_sec=dwell_down_sec,
+            direct_print=direct_print,
             flip_x=flip_x,
             flip_y=flip_y,
             swap_xy=swap_xy,
@@ -1980,6 +2087,13 @@ async def api_convert(
             origin_reference=origin_reference,
             content_scale=content_scale,
         )
+
+        if docx_path is not None:
+            # Synchronous API: convert now so a corrupt .docx answers 400.
+            try:
+                _render_docx_to_pdf(docx_path, pdf_path)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         result = await run_in_threadpool(
             _run_convert_job,
@@ -1993,6 +2107,9 @@ async def api_convert(
             overlays,
         )
         result["font"] = font_name
+        if source_display:
+            # Show the operator's original file name (e.g. ``report.docx``).
+            result["source_pdf"] = source_display
         return JSONResponse(result)
     except HTTPException:
         shutil.rmtree(job_dir, ignore_errors=True)
@@ -2029,8 +2146,13 @@ async def api_convert_async(
     content_scale: Optional[float] = Form(default=None),
     manual_overlays: str = Form(default=""),
     lazy_pages: bool = Form(default=False),
+    direct_print: bool = Form(default=False),
 ) -> JSONResponse:
     """Queue the exact same conversion as ``POST /api/convert`` in a thread.
+
+    Uploads may be ``.pdf`` or ``.docx``: a Word document is rendered to
+    ``job_dir/input.pdf`` inside this worker thread (progress stage
+    ``docx_convert``) and every PDF feature then applies unchanged.
 
     The synchronous endpoint above is untouched; this one returns immediately
     with a ``task_id`` that ``GET /api/convert_status/{task_id}`` can poll.
@@ -2039,13 +2161,23 @@ async def api_convert_async(
     page 1 in 1-2 s while the remaining pages are pre-converted in the
     background and can be pulled on demand via
     ``POST /api/job/{job_id}/ensure_page/{page}``.
+
+    ``direct_print=true`` enables 原样直打（不换字体）: the PDF / DOCX keeps its
+    original glyphs (no ``.tfont`` handwriting substitution) and every text span
+    is monolinised in place from a high-resolution render of the source page.
     """
 
     use_sample = _truthy(sample)
     if pdf is None and not use_sample:
-        raise HTTPException(status_code=400, detail="请上传 PDF，或勾选使用内置示例 PDF")
-    if not use_sample and pdf is not None and not (pdf.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="仅支持 .pdf 文件")
+        raise HTTPException(
+            status_code=400, detail="请上传 PDF / DOCX，或勾选使用内置示例 PDF"
+        )
+    source_display = ""
+    docx_path: Optional[Path] = None
+    if not use_sample and pdf is not None:
+        # Rejects legacy .doc and every other extension with a friendly 400.
+        _upload_suffix(pdf.filename)
+        source_display = Path(pdf.filename or "input.pdf").name
 
     page_numbers = _validate_convert_options(
         pages, z_up, z_down, z_speed, feed_rate, rapid_rate
@@ -2060,15 +2192,12 @@ async def api_convert_async(
             if not SAMPLE_PDF.is_file():
                 raise HTTPException(status_code=404, detail="内置示例 PDF 不存在")
             pdf_path = SAMPLE_PDF
+            source_display = source_display or SAMPLE_PDF.name
         else:
             assert pdf is not None
-            pdf_path = job_dir / "input.pdf"
-            data = await pdf.read()
-            if not data:
-                raise HTTPException(status_code=400, detail="上传的 PDF 为空")
-            if len(data) > 80 * 1024 * 1024:
-                raise HTTPException(status_code=413, detail="PDF 超过 80 MB 限制")
-            pdf_path.write_bytes(data)
+            pdf_path, docx_path, source_display = await _stage_upload_document(
+                pdf, job_dir
+            )
 
         config, machine, font_name = _build_convert_form(
             remove_dashed=remove_dashed,
@@ -2085,6 +2214,7 @@ async def api_convert_async(
             feed_rate=feed_rate,
             rapid_rate=rapid_rate,
             dwell_down_sec=dwell_down_sec,
+            direct_print=direct_print,
             flip_x=flip_x,
             flip_y=flip_y,
             swap_xy=swap_xy,
@@ -2097,7 +2227,7 @@ async def api_convert_async(
             job_dir.name,
             len(page_numbers)
             if page_numbers
-            else _pdf_page_count(pdf_path),
+            else (0 if docx_path is not None else _pdf_page_count(pdf_path)),
         )
         thread = threading.Thread(
             target=_run_convert_task,
@@ -2111,7 +2241,13 @@ async def api_convert_async(
                 font_name,
                 overlays,
             ),
-            kwargs={"lazy_pages": bool(lazy_pages)},
+            kwargs={
+                "lazy_pages": bool(lazy_pages),
+                # A .docx upload renders inside the worker thread so the HTTP
+                # reply stays instant; the progress bar shows docx_convert.
+                "docx_path": docx_path,
+                "source_display": source_display or pdf_path.name,
+            },
             name=f"convert-{task_id[:8]}",
             daemon=True,
         )
@@ -5415,7 +5551,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
   <div class="tb-left">
     <button class="btn ghost" id="tbImport" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg>
-      导入 PDF
+      导入 PDF / DOCX
     </button>
     <button class="btn ghost" id="tbSample" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h9l7 7v9H4z"/><path d="M13 4v7h7"/></svg>
@@ -5424,6 +5560,10 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     <button class="btn primary" id="tbGenerate" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4"/><path d="M12 17v4"/><path d="M3 12h4"/><path d="M17 12h4"/><circle cx="12" cy="12" r="3.2"/></svg>
       生成并仿真预览
+    </button>
+    <button class="btn ghost" id="tbDirectPrint" type="button" title="跳过手写字体替换，保留 PDF / DOCX 原始字形直接单线化生成 G-code">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+      原样直打（不换字体）
     </button>
     <span class="vsep"></span>
     <div class="seg" id="viewSeg" role="tablist" aria-label="视图切换">
@@ -5492,7 +5632,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
   <section class="panel form">
     <div class="form-body">
     <div class="modebar modebar-top">
-      <button class="modetab active" data-mode="pdf" type="button">PDF 混合转换</button>
+      <button class="modetab active" data-mode="pdf" type="button">PDF / DOCX 混合转换</button>
       <button class="modetab" data-mode="text" type="button">手动输入文字</button>
     </div>
     <button class="acc-head on" id="accConvertHead" type="button" aria-expanded="true"><span class="acc-t">转换设置</span><span class="acc-sub">文档 · 字库 · 参数 · 过滤 · 输出</span></button>
@@ -5501,15 +5641,16 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     <div id="pdfSourceBlock">
       <h2 class="sec"><span class="step">1</span>选择源文档</h2>
       <div class="drop" id="drop">
-        <input type="file" id="pdfFile" accept="application/pdf,.pdf">
+        <input type="file" id="pdfFile" accept="application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx">
         <div class="big"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg></div>
-        <b>点击或拖拽 PDF 到此处</b>
+        <b>点击或拖拽 PDF / DOCX 文件到此处</b>
         <small id="fileLabel">尚未选择文件</small>
       </div>
       <div class="row">
         <button class="btn ghost" id="useSample" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>加载内置示例 PDF</button>
       </div>
-      <div class="hint">示例文件：samples/demo_mixed_report.pdf（3 页，含流程图 / 表格 / 公式 / 嵌入图）</div>
+      <div class="hint">示例文件：samples/demo_mixed_report.pdf（3 页，含流程图 / 表格 / 公式 / 嵌入图）。<br>
+      上传 Word 文档（.docx）会先自动渲染成标准 A4 PDF，再走完全相同的转换流程；旧版 .doc 请先另存为 .docx。</div>
     </div>
 
     </div>
@@ -5731,7 +5872,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
 
   <section class="panel results" id="results">
     <div class="convert-progress main" id="cpMain" aria-live="polite">
-      <div class="cp-head"><span>PDF → 单线手写体 → G-code 预览</span><span class="pct" id="cpMainPct">0.0%</span></div>
+      <div class="cp-head"><span>PDF / DOCX → 单线手写体 → G-code 预览</span><span class="pct" id="cpMainPct">0.0%</span></div>
       <div class="cp-bar"><div id="cpMainFill"></div></div>
       <div class="cp-meta">
         <span class="stage" id="cpMainStage">等待开始…</span>
@@ -5745,7 +5886,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     <div class="empty" id="empty">
       <div class="glyph"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
       <h3>等待生成</h3>
-      <p>上传 PDF 或加载内置示例，选择字库与参数后点击“生成并仿真预览”。<br>
+      <p>上传 PDF / DOCX 或加载内置示例，选择字库与参数后点击“生成并仿真预览”。<br>
       每页会产出纸面成稿图、原 PDF 叠合图、刀路诊断图与可交互的书写回放。</p>
     </div>
     <div id="content" style="display:none">
@@ -6216,12 +6357,18 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     if (filtBlock) filtBlock.style.display = 'block';
     if (txtMode) txtMode.style.display = 'block';
     $('generate').textContent = MODE === 'text' ? '✍ 生成手写文字并预览' : '⚙ 生成并仿真预览';
+    // 原样直打只适用于 PDF / DOCX 导入：文字模式下隐藏工具栏按钮。
+    var tbDirect = $('tbDirectPrint');
+    if (tbDirect){
+      tbDirect.style.display = MODE === 'text' ? 'none' : '';
+      tbDirect.disabled = CONVERT_BUSY || MODE === 'text';
+    }
     const h3 = $('empty').querySelector('h3');
     const p = $('empty').querySelector('p');
     if (h3) h3.textContent = MODE === 'text' ? '等待手动文字排版' : '等待生成';
     if (p) p.innerHTML = MODE === 'text'
       ? '在左侧输入或粘贴任意文字，选择字库与排版参数后点击“生成手写文字并预览”。<br>每页同样产出 SVG / G-code / 纸面图 / 刀路图 / 动态回放。'
-      : '上传 PDF 或加载内置示例，选择字库与参数后点击“生成并仿真预览”。<br>每页会产出纸面成稿图、原 PDF 叠合图、刀路诊断图与可交互的书写回放。';
+      : '上传 PDF / DOCX 或加载内置示例，选择字库与参数后点击“生成并仿真预览”。<br>每页会产出纸面成稿图、原 PDF 叠合图、刀路诊断图与可交互的书写回放。';
     updateTextStats();
   }
 
@@ -6367,13 +6514,31 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     }
   }
 
-  $('pdfFile').addEventListener('change', function(){
-    if (this.files && this.files[0]){
-      uploadFile = this.files[0];
-      usingSample = false;
-      $('fileLabel').textContent = uploadFile.name + "  (" + (uploadFile.size/1024).toFixed(0) + " KB)";
-      $('useSample').classList.remove('primary');
+  // 源文档既支持 PDF，也支持 Word .docx（后端会先渲染成 A4 PDF）。
+  const DOC_OK = /\.(pdf|docx)$/i;
+  function pickDocument(file){
+    if (!file) return false;
+    const name = file.name || "";
+    if (/\.doc$/i.test(name)){
+      $('fileLabel').textContent = "暂不支持旧版 .doc：请在 Word/WPS 中另存为 .docx 或 .pdf 后重试";
+      setMsg("已拒绝 .doc 文件：" + name + "，请另存为 .docx 或 .pdf", "err");
+      return false;
     }
+    if (!DOC_OK.test(name)){
+      $('fileLabel').textContent = "仅支持 .pdf 或 .docx 文件：" + name;
+      setMsg("已拒绝不支持的文件类型：" + name, "err");
+      return false;
+    }
+    uploadFile = file;
+    usingSample = false;
+    const tag = /\.docx$/i.test(name) ? " · DOCX 将自动转为 PDF" : "";
+    $('fileLabel').textContent = name + tag + "  (" + (file.size/1024).toFixed(0) + " KB)";
+    $('useSample').classList.remove('primary');
+    return true;
+  }
+
+  $('pdfFile').addEventListener('change', function(){
+    if (this.files && this.files[0]) pickDocument(this.files[0]);
   });
   const drop = $('drop');
   ['dragenter','dragover'].forEach((name) => drop.addEventListener(name, (event) => {
@@ -6384,11 +6549,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
   }));
   drop.addEventListener('drop', (event) => {
     const file = event.dataTransfer.files && event.dataTransfer.files[0];
-    if (file){
-      uploadFile = file; usingSample = false;
-      $('fileLabel').textContent = file.name + "  (" + (file.size/1024).toFixed(0) + " KB)";
-      $('useSample').classList.remove('primary');
-    }
+    if (file) pickDocument(file);
   });
   $('useSample').addEventListener('click', () => setSample(true));
   $('fontSearch').addEventListener('input', renderFontOptions);
@@ -6533,7 +6694,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     }
   });
 
-  function formData(){
+  function formData(opts){
     const fd = new FormData();
     if (!usingSample && uploadFile) fd.append('pdf', uploadFile);
     fd.append('sample', usingSample ? 'true' : 'false');
@@ -6560,6 +6721,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     fd.append('content_scale', String(contentScaleValue()));
     fd.append('manual_overlays', JSON.stringify(OVERLAYS));
     fd.append('lazy_pages', 'true');
+    fd.append('direct_print', (opts && opts.directPrint) ? 'true' : 'false');
     return fd;
   }
 
@@ -6647,6 +6809,8 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     $('generate').textContent = flag
       ? '⏳ 正在转换…'
       : (MODE === 'text' ? '✍ 生成手写文字并预览' : '⚙ 生成并仿真预览');
+    const tbDirectBusy = $('tbDirectPrint');
+    if (tbDirectBusy) tbDirectBusy.disabled = !!flag || MODE === 'text';
     if (flag) $('loading').style.display = 'none';
   }
 
@@ -6798,14 +6962,19 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
         $('empty').style.display = 'none';
         $('content').style.display = 'block';
         const pendingPages = Array.isArray(result.pending_pages) ? result.pending_pages : [];
+        const dpNote = result.direct_print
+          ? "原样直打（不换字体）就绪：未替换手写字体，"
+          : "";
         if (result.lazy_pages && pendingPages.length > 0){
-          setMsg("第 " + selected[0].page + " 页已就绪（共 " + selected.length +
-            " 页，其余 " + pendingPages.length + " 页后台预解析中，点击任意页可优先解析） · 字库「" +
-            (result.font || '') + "」", "ok");
+          setMsg(dpNote + "第 " + selected[0].page + " 页已就绪（共 " + selected.length +
+            " 页，其余 " + pendingPages.length + " 页后台预解析中，点击任意页可优先解析） · " +
+            (result.direct_print ? "字形「" + (result.font || '原样直打（不换字体）') + "」"
+              : "字库「" + (result.font || '') + "」"), "ok");
           startLazyPagesPoll(CURRENT_JOB);
         } else {
-          setMsg("生成完成：" + selected.length + " 页，字库「" +
-            (result.font || '') + "」 · " + (result.axis_status || axisStatus()), "ok");
+          setMsg(dpNote + "生成完成：" + selected.length + " 页" +
+            (result.direct_print ? "（保留文档原始字形）" : "，字库「" + (result.font || '') + "」") +
+            " · " + (result.axis_status || axisStatus()), "ok");
         }
         renderPage();
         return;
@@ -6849,8 +7018,12 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     }
   }
 
-  async function generate(){
+  async function generate(opts){
     if (MODE === 'text'){
+      if (opts && opts.directPrint){
+        setMsg("“原样直打（不换字体）”只作用于 PDF / DOCX 导入：请先切回“PDF / DOCX 导入”模式。", "err");
+        return;
+      }
       if (!($('editorText').value || '').trim()){
         setMsg("请先在“手动输入文字”模式中输入要手写的内容。", "err");
         return;
@@ -6858,8 +7031,10 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
       return runConvert('/api/text_convert_async', textFormData(),
         "手写文字排版任务已排队…");
     }
-    return runConvert('/api/convert_async', formData(),
-      "PDF 转换任务已排队…");
+    return runConvert('/api/convert_async', formData(opts),
+      (opts && opts.directPrint)
+        ? "原样直打任务已排队（保留文档原始字形，不替换手写字体）…"
+        : "PDF 转换任务已排队…");
   }
 
   function fmtTime(sec){
@@ -8860,7 +9035,20 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     renderView();
   }));
 
-  $('generate').addEventListener('click', generate);
+  $('generate').addEventListener('click', function(){ generate({ directPrint: false }); });
+  (function(){
+    /* 原样直打（不换字体）：与“生成并仿真预览”共用转换通道，仅 direct_print 不同。 */
+    const tbDirect = $('tbDirectPrint');
+    if (!tbDirect) return;
+    tbDirect.addEventListener('click', function(){
+      if (CONVERT_BUSY) return;
+      if (MODE === 'text'){
+        setMsg("“原样直打（不换字体）”只作用于 PDF / DOCX 导入：请先切回“PDF / DOCX 导入”模式。", "err");
+        return;
+      }
+      generate({ directPrint: true });
+    });
+  })();
   $('calibrate').addEventListener('click', async function(){
     setMsg('');
     showLoading(true);
