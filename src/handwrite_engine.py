@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -60,6 +61,28 @@ def is_cjk(ch: str) -> bool:
 # trigger tolerance for deciding whether to retract the added spacing, never an
 # allowed overflow into the surrounding table cell / flowchart box.
 _SPACING_FIT_TOLERANCE = 1.03
+
+
+# Characters that the .tfont files may be missing while their ASCII look-alike
+# is present.  The alias is only used when the original character is absent from
+# *both* .tfont files, so fonts that really do provide U+2212 keep their glyph.
+_ASCII_GLYPH_ALIASES: Dict[str, str] = {
+    "\u2212": "-",  # MINUS SIGN
+    "\u2013": "-",  # EN DASH
+    "\u2014": "-",  # EM DASH
+}
+
+# ---------------------------------------------------------------------------
+# Process-level font caches (thread safe)
+# ---------------------------------------------------------------------------
+# Parsing a .tfont is the dominant fixed cost of a conversion.  Readers are
+# immutable after ``parse()`` apart from their per-glyph cache, which is guarded
+# by a per-source RLock, so a single parsed source can be shared by every
+# HandwritingEngine in the process.  Keys include mtime/size so editing a font
+# file invalidates the cache automatically.
+_FONT_CACHE_LOCK = threading.RLock()
+_TFONT_SOURCE_CACHE: Dict[Tuple[Any, ...], "_TFontSource"] = {}
+_RASTER_SOURCE_CACHE: Dict[Tuple[Any, ...], "_RasterSource"] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -110,45 +133,55 @@ class _TFontSource:
         self.name = path.name
         self.units_per_em = float(self._reader.units_per_em or 1000)
         self._cache: Dict[str, Optional[Tuple[List[List[Point]], BBox, float]]] = {}
+        self._lock = threading.RLock()
+        # ``True`` for instances owned by the process-level cache: their reader
+        # is shared, so ``close()`` must not tear it down.
+        self._is_cached = False
 
     def has_glyph(self, ch: str) -> bool:
-        return self._reader.has_glyph(ord(ch))
+        with self._lock:
+            return self._reader.has_glyph(ord(ch))
 
     def get(self, ch: str) -> Optional[Tuple[List[List[Point]], BBox, float]]:
-        if ch in self._cache:
-            return self._cache[ch]
-        glyph = self._reader.get_glyph(ord(ch))
-        if glyph is None or not glyph.paths:
-            self._cache[ch] = None
-            return None
-        inv = 1.0 / self.units_per_em
-        raw: List[List[Point]] = []
-        for glyph_path in glyph.paths:
-            points = [(float(x) * inv, float(y) * inv) for x, y in glyph_path.points]
-            if len(points) >= 2:
-                raw.append(points)
-        if not raw:
-            self._cache[ch] = None
-            return None
-        box = bbox_of_points(point for stroke in raw for point in stroke)
-        assert box is not None
-        centre_x = (box[0] + box[2]) / 2.0
-        strokes = [[(x - centre_x, y) for x, y in stroke] for stroke in raw]
-        normalised_box = (box[0] - centre_x, box[1], box[2] - centre_x, box[3])
-        width = normalised_box[2] - normalised_box[0]
-        if is_cjk(ch):
-            advance = 1.0 + self.spacing_em
-        else:
-            advance = max(width + self.spacing_em, self.min_advance_em)
-        value = (strokes, normalised_box, advance)
-        self._cache[ch] = value
-        return value
+        with self._lock:
+            if ch in self._cache:
+                return self._cache[ch]
+            glyph = self._reader.get_glyph(ord(ch))
+            if glyph is None or not glyph.paths:
+                self._cache[ch] = None
+                return None
+            inv = 1.0 / self.units_per_em
+            raw: List[List[Point]] = []
+            for glyph_path in glyph.paths:
+                points = [(float(x) * inv, float(y) * inv) for x, y in glyph_path.points]
+                if len(points) >= 2:
+                    raw.append(points)
+            if not raw:
+                self._cache[ch] = None
+                return None
+            box = bbox_of_points(point for stroke in raw for point in stroke)
+            assert box is not None
+            centre_x = (box[0] + box[2]) / 2.0
+            strokes = [[(x - centre_x, y) for x, y in stroke] for stroke in raw]
+            normalised_box = (box[0] - centre_x, box[1], box[2] - centre_x, box[3])
+            width = normalised_box[2] - normalised_box[0]
+            if is_cjk(ch):
+                advance = 1.0 + self.spacing_em
+            else:
+                advance = max(width + self.spacing_em, self.min_advance_em)
+            value = (strokes, normalised_box, advance)
+            self._cache[ch] = value
+            return value
 
-    def close(self) -> None:
-        try:
-            self._reader.close()
-        except Exception:
-            pass
+    def close(self, force: bool = False) -> None:
+        if self._is_cached and not force:
+            # Shared reader still owned by the process-level cache.
+            return
+        with self._lock:
+            try:
+                self._reader.close()
+            except Exception:
+                pass
 
 
 class _RasterSource:
@@ -162,6 +195,8 @@ class _RasterSource:
         self.name = f"{path.name} (raster fallback)"
         self._font = None
         self._cache: Dict[str, Optional[Tuple[List[List[Point]], BBox, float]]] = {}
+        self._lock = threading.RLock()
+        self._is_cached = False
         if ImageFont is not None and path.is_file():
             try:
                 self._font = ImageFont.truetype(str(path), self.em_px, index=0)
@@ -173,17 +208,25 @@ class _RasterSource:
         return self._font is not None and Image is not None
 
     def get(self, ch: str) -> Optional[Tuple[List[List[Point]], BBox, float]]:
-        if ch in self._cache:
-            return self._cache[ch]
-        if not self.available:
-            self._cache[ch] = None
-            return None
-        try:
-            value = self._render(ch)
-        except Exception:
-            value = None
-        self._cache[ch] = value
-        return value
+        with self._lock:
+            if ch in self._cache:
+                return self._cache[ch]
+            if not self.available:
+                self._cache[ch] = None
+                return None
+            try:
+                value = self._render(ch)
+            except Exception:
+                value = None
+            self._cache[ch] = value
+            return value
+
+    def close(self, force: bool = False) -> None:
+        if self._is_cached and not force:
+            return
+        with self._lock:
+            self._font = None
+            self._cache.clear()
 
     def _render(self, ch: str) -> Optional[Tuple[List[List[Point]], BBox, float]]:
         assert self._font is not None
@@ -251,19 +294,97 @@ class _RasterSource:
         return (strokes, normalised_box, advance)
 
 
+def _font_file_key(path: Any, *extra: Any) -> Tuple[Any, ...]:
+    """Cache key from the resolved path plus mtime/size (auto-invalidation)."""
+    resolved = Path(path).resolve()
+    try:
+        stat = resolved.stat()
+        mtime_ns = int(stat.st_mtime_ns)
+        size = int(stat.st_size)
+    except OSError:  # pragma: no cover - missing font handled by the caller
+        mtime_ns = 0
+        size = 0
+    return (str(resolved), mtime_ns, size, *extra)
+
+
+def get_tfont_source(
+    path: Any, spacing_em: float, min_advance_em: float
+) -> "_TFontSource":
+    """Return the process-wide shared :class:`_TFontSource` for ``path``."""
+    key = _font_file_key(
+        path,
+        round(float(spacing_em), 6),
+        round(float(min_advance_em), 6),
+    )
+    with _FONT_CACHE_LOCK:
+        source = _TFONT_SOURCE_CACHE.get(key)
+        if source is None:
+            source = _TFontSource(Path(path), spacing_em, min_advance_em)
+            source._is_cached = True
+            _TFONT_SOURCE_CACHE[key] = source
+        return source
+
+
+def get_raster_source(
+    path: Any, em_px: int, spacing_em: float, min_advance_em: float
+) -> "_RasterSource":
+    """Return the process-wide shared :class:`_RasterSource` for ``path``."""
+    key = (
+        str(Path(path).resolve()),
+        int(em_px),
+        round(float(spacing_em), 6),
+        round(float(min_advance_em), 6),
+    )
+    with _FONT_CACHE_LOCK:
+        source = _RASTER_SOURCE_CACHE.get(key)
+        if source is None:
+            source = _RasterSource(Path(path), em_px, spacing_em, min_advance_em)
+            source._is_cached = True
+            _RASTER_SOURCE_CACHE[key] = source
+        return source
+
+
+def clear_font_cache() -> None:
+    """Close and drop every process-level ``.tfont`` / raster font source."""
+    with _FONT_CACHE_LOCK:
+        for source in list(_TFONT_SOURCE_CACHE.values()):
+            source.close(force=True)
+        _TFONT_SOURCE_CACHE.clear()
+        for raster in list(_RASTER_SOURCE_CACHE.values()):
+            raster.close(force=True)
+        _RASTER_SOURCE_CACHE.clear()
+
+
+def font_cache_info() -> Dict[str, int]:
+    """Small diagnostic snapshot of the process-level font caches."""
+    with _FONT_CACHE_LOCK:
+        return {
+            "tfont_sources": len(_TFONT_SOURCE_CACHE),
+            "raster_sources": len(_RASTER_SOURCE_CACHE),
+            "tfont_glyphs": sum(
+                len(source._cache) for source in _TFONT_SOURCE_CACHE.values()
+            ),
+            "raster_glyphs": sum(
+                len(source._cache) for source in _RASTER_SOURCE_CACHE.values()
+            ),
+        }
+
+
 class GlyphProvider:
     """Three-level glyph resolver with caches and missing-char accounting."""
 
     def __init__(self, config: HandwritingConfig, font_config: Any):
         self.config = config
         self.font_config = font_config
-        self.primary = _TFontSource(
+        # Process-level shared sources: a second HandwritingEngine reuses the
+        # already parsed readers (and their glyph caches) for free.
+        self.primary = get_tfont_source(
             font_config.primary_path, config.char_spacing_em, config.min_advance_em
         )
-        self.fallback = _TFontSource(
+        self.fallback = get_tfont_source(
             font_config.fallback_path, config.char_spacing_em, config.min_advance_em
         )
-        self.raster = _RasterSource(
+        self.raster = get_raster_source(
             Path(font_config.system_font),
             font_config.raster_fallback_em_px,
             config.char_spacing_em,
@@ -275,20 +396,40 @@ class GlyphProvider:
         self.unresolved_chars: Set[str] = set()
         self._space_width = config.space_width_em
 
+    def _ascii_alias(self, ch: str) -> Optional[str]:
+        """ASCII look-alike for a dash-like char missing from both .tfont files."""
+        alias = _ASCII_GLYPH_ALIASES.get(ch)
+        if alias is None:
+            return None
+        try:
+            if self.primary.has_glyph(ch) or self.fallback.has_glyph(ch):
+                return None
+        except Exception:  # pragma: no cover - defensive
+            return None
+        return alias
+
     def get(self, ch: str) -> Optional[Tuple[List[List[Point]], BBox, float, str]]:
         config = self.config
         if ch.isspace():
             self.fonts_used.add("space")
             return ([], (0.0, 0.0, 0.0, 0.0), self._space_width, "space")
 
-        value = self.primary.get(ch)
+        # ``−`` / en- / em-dash are frequently absent from converted .tfont
+        # files while the ASCII hyphen is present.  Substitute transparently so
+        # inline engineering math stays on the native handwriting path instead
+        # of dropping to the PIL raster fallback (or being reported missing).
+        alias = self._ascii_alias(ch)
+        lookup = alias if alias is not None else ch
+
+        value = self.primary.get(lookup)
         if value is not None:
             strokes, box, advance = value
             self.fonts_used.add(self.primary.name)
             return (strokes, box, advance, self.primary.name)
 
-        self.missing_from_primary.add(ch)
-        value = self.fallback.get(ch)
+        if alias is None:
+            self.missing_from_primary.add(ch)
+        value = self.fallback.get(lookup)
         if value is not None:
             strokes, box, advance = value
             self.fonts_used.add(self.fallback.name)
@@ -306,6 +447,8 @@ class GlyphProvider:
         return None
 
     def close(self) -> None:
+        # Cached sources are shared and intentionally left open; their close()
+        # is a no-op unless clear_font_cache() forces it.
         self.primary.close()
         self.fallback.close()
 

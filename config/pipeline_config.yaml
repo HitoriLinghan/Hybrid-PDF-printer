@@ -51,8 +51,13 @@ images:
 
 formula:
   enabled: true
-  # Local high-resolution render of the original formula, then skeletonize.
-  render_dpi: 350
+  # Local render of the original formula, then skeletonize.  220 dpi is enough
+  # for a 0.45 mm pen trace and keeps the page pixmap small (A4 ~4.7 M px).
+  render_dpi: 220
+  # Short single-line inline math on Chinese prose lines is laid out with the
+  # handwriting .tfont instead of being re-traced from a page raster.  Display
+  # equations, fractions, radicals and matrices always stay in the formula path.
+  offload_simple_inline: true
   binary_threshold: 0.68
   cluster_pad_mm: 2.0
   merge_gap_mm: 5.0

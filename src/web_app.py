@@ -30,6 +30,7 @@ import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -71,7 +72,7 @@ from .models import (
     normalize_origin_reference,
     normalize_page_origin,
 )
-from .pdf_pipeline import convert_pdf
+from .pdf_pipeline import PT_TO_MM, convert_pdf
 from .text_editor_pipeline import TextEditorOptions, convert_text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -160,6 +161,12 @@ def _register_job(
     config: Optional[PipelineConfig] = None,
     manual_overlays: Optional[List[Dict[str, Any]]] = None,
     element_overrides: Optional[Dict[int, Dict[str, Dict[str, Any]]]] = None,
+    lazy_pages: bool = False,
+    total_pages: int = 0,
+    ready_pages: Optional[Sequence[int]] = None,
+    pending_pages: Optional[Sequence[int]] = None,
+    page_locks: Optional[Dict[int, Any]] = None,
+    payload_pages: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> None:
     with _JOB_LOCK:
         _JOB_REGISTRY[job_name] = {
@@ -174,6 +181,16 @@ def _register_job(
             "config": config,
             "manual_overlays": list(manual_overlays or []),
             "element_overrides": dict(element_overrides or {}),
+            # -- first-page-first lazy mode (all optional / backwards compatible)
+            "lazy_pages": bool(lazy_pages),
+            "total_pages": int(total_pages or len(pages)),
+            "ready_pages": [int(p) for p in (ready_pages or [])],
+            "pending_pages": [int(p) for p in (pending_pages or [])],
+            "page_locks": dict(page_locks or {}),
+            "payload_pages": {
+                int(page): dict(payload)
+                for page, payload in (payload_pages or {}).items()
+            },
         }
         if job_name in _JOB_ORDER:
             _JOB_ORDER.remove(job_name)
@@ -204,11 +221,22 @@ def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
                 for k, v in (job.get("element_overrides") or {}).items()
                 if isinstance(v, dict)
             },
+            "lazy_pages": bool(job.get("lazy_pages")),
+            "total_pages": int(job.get("total_pages") or len(job.get("pages") or [])),
+            "ready_pages": [int(p) for p in (job.get("ready_pages") or [])],
+            "pending_pages": [int(p) for p in (job.get("pending_pages") or [])],
+            "payload_pages": {
+                int(page): dict(payload)
+                for page, payload in (job.get("payload_pages") or {}).items()
+            },
         }
 
 
 def _update_registered_job(
-    job_id: str, pages: Sequence[Dict[str, Any]], machine: MachineProfile
+    job_id: str,
+    pages: Sequence[Dict[str, Any]],
+    machine: MachineProfile,
+    payload_pages: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> None:
     """Replace a job's pages/machine after an in-place axis re-mapping."""
 
@@ -219,6 +247,28 @@ def _update_registered_job(
         job["pages"] = list(pages)
         job["machine"] = _machine_profile_dict(machine)
         job["updated"] = datetime.now().isoformat(timespec="seconds")
+        if payload_pages is not None:
+            stored = {
+                int(page): dict(payload)
+                for page, payload in (job.get("payload_pages") or {}).items()
+            }
+            for item in payload_pages:
+                if isinstance(item, dict) and item.get("page") is not None:
+                    stored[int(item["page"])] = dict(item)
+            job["payload_pages"] = stored
+        # Keep the lazy readiness bookkeeping in sync with the new page list.
+        ready = sorted(
+            int(page.get("page", 0))
+            for page in pages
+            if str(page.get("gcode_path") or "").strip()
+        )
+        pending = sorted(
+            int(page.get("page", 0))
+            for page in pages
+            if not str(page.get("gcode_path") or "").strip()
+        )
+        job["ready_pages"] = ready
+        job["pending_pages"] = pending
 
 
 # ---------------------------------------------------------------------------
@@ -789,6 +839,140 @@ def _public_pages(job: str, pages: Sequence[Dict[str, Any]]) -> List[Dict[str, A
     return pages
 
 
+def _preview_result(
+    job_dir: Path,
+    pdf_path: Optional[Path],
+    machine: MachineProfile,
+    result: Any,
+) -> Tuple[Any, Dict[str, Path]]:
+    """Render one page's G-code previews (safe to call from any thread)."""
+
+    previewer = GCodePreviewer(machine)
+    stem = f"page_{int(result.page_number):02d}"
+    return previewer.preview_file(
+        result.gcode_path,
+        job_dir,
+        pdf_path=pdf_path,
+        pdf_page=int(result.page_number),
+        stem=stem,
+        write_overlay=True,
+        write_html=True,
+        write_stats=True,
+    )
+
+
+def _page_records(
+    job_id: str,
+    result: Any,
+    sim: Any,
+    paths: Dict[str, Path],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Build ``(registry_entry, payload_entry)`` for one converted page.
+
+    Shared by the eager multi-page conversion, the first-page-first lazy mode
+    and the on-demand single-page endpoint so all three return identical data.
+    """
+
+    number = int(result.page_number)
+    stem = f"page_{number:02d}"
+    registry_page = {
+        "page": number,
+        "label": stem,
+        "gcode_path": str(result.gcode_path),
+        "stats_path": str(result.stats_path) if result.stats_path else "",
+        "layers_path": str(result.layers_path) if result.layers_path else "",
+        "elements_path": str(result.stats.get("elements_path") or ""),
+        "width_mm": round(float(result.width_mm), 4),
+        "height_mm": round(float(result.height_mm), 4),
+        "bounds": dict(sim.metrics.get("bounds_xy", {})),
+        "ink_bounds": dict(sim.metrics.get("ink_bounds", {})),
+        "estimated_sec": float(sim.metrics.get("estimated_time_sec", 0.0)),
+        "ready": True,
+        "status": "ready",
+    }
+    payload_page = {
+        "page": number,
+        "width_mm": result.width_mm,
+        "height_mm": result.height_mm,
+        "stats": sim.metrics,
+        "generator_stats": result.stats,
+        "ready": True,
+        "status": "ready",
+        "files": {
+            "paper": _file_url(job_id, paths["paper"]),
+            "overlay": _file_url(job_id, paths["overlay"]),
+            "toolpath": _file_url(job_id, paths["toolpath"]),
+            "html": _file_url(job_id, paths["html"]),
+            "gcode": _file_url(job_id, result.gcode_path),
+            "svg": _file_url(job_id, result.svg_path) if result.svg_path else "",
+            "stats": _file_url(job_id, paths.get("stats", result.stats_path)),
+        },
+    }
+    return registry_page, payload_page
+
+
+def _pending_registry_page(
+    page_number: int, width_mm: float, height_mm: float
+) -> Dict[str, Any]:
+    return {
+        "page": int(page_number),
+        "label": f"page_{int(page_number):02d}",
+        "gcode_path": "",
+        "stats_path": "",
+        "layers_path": "",
+        "elements_path": "",
+        "width_mm": round(float(width_mm), 4),
+        "height_mm": round(float(height_mm), 4),
+        "bounds": {},
+        "ink_bounds": {},
+        "estimated_sec": 0.0,
+        "ready": False,
+        "status": "pending",
+    }
+
+
+def _pending_payload_page(
+    job_id: str, page_number: int, width_mm: float, height_mm: float
+) -> Dict[str, Any]:
+    return {
+        "page": int(page_number),
+        "width_mm": round(float(width_mm), 4),
+        "height_mm": round(float(height_mm), 4),
+        "stats": {},
+        "generator_stats": {},
+        "ready": False,
+        "status": "pending",
+        "pending": True,
+        "files": {},
+        "job": job_id,
+    }
+
+
+def _pdf_page_size_mm(pdf_path: Path, page_number: int) -> Tuple[float, float]:
+    """Page rect in millimetres (A4 fallback) so placeholders can be laid out."""
+
+    try:
+        doc = fitz.open(str(pdf_path))
+        try:
+            rect = doc[int(page_number) - 1].rect
+            return (
+                float(rect.width) * PT_TO_MM,
+                float(rect.height) * PT_TO_MM,
+            )
+        finally:
+            doc.close()
+    except Exception:
+        return 210.0, 297.0
+
+
+def _resolve_target_pages(
+    pdf_path: Path, pages: Optional[Sequence[int]]
+) -> List[int]:
+    if pages:
+        return [int(number) for number in pages]
+    return list(range(1, _pdf_page_count(pdf_path) + 1))
+
+
 def _run_convert_job(
     job_dir: Path,
     pdf_path: Path,
@@ -815,61 +999,61 @@ def _run_convert_job(
         progress_range=convert_range,
         manual_overlays=manual_overlays,
     )
-    previewer = GCodePreviewer(machine)
     payload_pages: List[Dict[str, Any]] = []
     registry_pages: List[Dict[str, Any]] = []
     index_pages: List[Dict[str, Any]] = []
     total_results = max(1, len(results))
-    for result_index, result in enumerate(results):
-        if preview_progress is not None:
-            preview_progress(result_index, total_results, result.page_number, "start")
-        stem = f"page_{result.page_number:02d}"
-        sim, paths = previewer.preview_file(
-            result.gcode_path,
-            job_dir,
-            pdf_path=pdf_path,
-            pdf_page=result.page_number,
-            stem=stem,
-            write_overlay=True,
-            write_html=True,
-            write_stats=True,
-        )
-        registry_pages.append(
-            {
-                "page": int(result.page_number),
-                "label": stem,
-                "gcode_path": str(result.gcode_path),
-                "stats_path": str(result.stats_path) if result.stats_path else "",
-                "layers_path": str(result.layers_path) if result.layers_path else "",
-                "elements_path": str(result.stats.get("elements_path") or ""),
-                "width_mm": round(float(result.width_mm), 4),
-                "height_mm": round(float(result.height_mm), 4),
-                "bounds": dict(sim.metrics.get("bounds_xy", {})),
-                "ink_bounds": dict(sim.metrics.get("ink_bounds", {})),
-                "estimated_sec": float(sim.metrics.get("estimated_time_sec", 0.0)),
+    rendered: Dict[int, Tuple[Any, Dict[str, Path]]] = {}
+
+    if len(results) >= 2:
+        # Optimization #1: render every page preview concurrently.  Each thread
+        # builds its own GCodePreviewer (cheap, stateless per call) and writes a
+        # page-unique stem, so there is no shared mutable state.
+        for result_index, result in enumerate(results):
+            if preview_progress is not None:
+                preview_progress(
+                    result_index, total_results, result.page_number, "start"
+                )
+        done_lock = threading.Lock()
+        completed = [0]
+
+        def _emit_preview_done(page_number: int) -> None:
+            with done_lock:
+                completed[0] += 1
+                index = completed[0] - 1
+            if preview_progress is not None:
+                preview_progress(index, total_results, page_number, "done")
+
+        with ThreadPoolExecutor(max_workers=min(4, len(results))) as pool:
+            futures = {
+                pool.submit(_preview_result, job_dir, pdf_path, machine, result): result
+                for result in results
             }
-        )
-        payload_pages.append(
-            {
-                "page": result.page_number,
-                "width_mm": result.width_mm,
-                "height_mm": result.height_mm,
-                "stats": sim.metrics,
-                "generator_stats": result.stats,
-                "files": {
-                    "paper": _file_url(job_dir.name, paths["paper"]),
-                    "overlay": _file_url(job_dir.name, paths["overlay"]),
-                    "toolpath": _file_url(job_dir.name, paths["toolpath"]),
-                    "html": _file_url(job_dir.name, paths["html"]),
-                    "gcode": _file_url(job_dir.name, result.gcode_path),
-                    "svg": _file_url(job_dir.name, result.svg_path) if result.svg_path else "",
-                    "stats": _file_url(job_dir.name, paths.get("stats", result.stats_path)),
-                },
-            }
-        )
+            for future in as_completed(futures):
+                result = futures[future]
+                rendered[int(result.page_number)] = future.result()
+                _emit_preview_done(int(result.page_number))
+    else:
+        for result_index, result in enumerate(results):
+            if preview_progress is not None:
+                preview_progress(
+                    result_index, total_results, result.page_number, "start"
+                )
+            rendered[int(result.page_number)] = _preview_result(
+                job_dir, pdf_path, machine, result
+            )
+            if preview_progress is not None:
+                preview_progress(
+                    result_index, total_results, result.page_number, "done"
+                )
+
+    # Assemble the payloads strictly in the caller's page order.
+    for result in results:
+        sim, paths = rendered[int(result.page_number)]
+        registry_page, payload_page = _page_records(job_dir.name, result, sim, paths)
+        registry_pages.append(registry_page)
+        payload_pages.append(payload_page)
         index_pages.append({"page": result.page_number, "stats": sim.metrics})
-        if preview_progress is not None:
-            preview_progress(result_index, total_results, result.page_number, "done")
     index_path = build_preview_index(
         job_dir,
         index_pages,
@@ -886,6 +1070,12 @@ def _run_convert_job(
         index_path=index_path,
         config=config,
         manual_overlays=manual_overlays,
+        lazy_pages=False,
+        total_pages=len(registry_pages),
+        ready_pages=[int(page["page"]) for page in registry_pages],
+        payload_pages={
+            int(payload["page"]): payload for payload in payload_pages
+        },
     )
     return {
         "ok": True,
@@ -894,6 +1084,346 @@ def _run_convert_job(
         "index_url": _file_url(job_dir.name, index_path),
         "source_pdf": pdf_path.name,
         "machine": machine.to_dict(),
+        "lazy_pages": False,
+        "total_pages": len(payload_pages),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Optimization #1B: first-page-first / on-demand lazy multi-page parsing
+# ---------------------------------------------------------------------------
+def _job_page_lock(job_id: str, page_number: int) -> Optional[threading.Lock]:
+    """Return (creating on demand) the per-page lock of a registered job."""
+
+    with _JOB_LOCK:
+        job = _JOB_REGISTRY.get(str(job_id))
+        if job is None:
+            return None
+        locks = job.get("page_locks")
+        if not isinstance(locks, dict):
+            locks = {}
+            job["page_locks"] = locks
+        lock = locks.get(int(page_number))
+        if lock is None:
+            lock = threading.Lock()
+            locks[int(page_number)] = lock
+        return lock
+
+
+def _ready_page_payload(
+    job: Dict[str, Any], page_number: int
+) -> Optional[Dict[str, Any]]:
+    """Full payload for an already converted page, else ``None``."""
+
+    number = int(page_number)
+    if number in {int(p) for p in (job.get("pending_pages") or [])}:
+        return None
+    registry = next(
+        (
+            item
+            for item in (job.get("pages") or [])
+            if int(item.get("page", -1)) == number
+        ),
+        None,
+    )
+    if registry is None or not str(registry.get("gcode_path") or ""):
+        return None
+    payload = (job.get("payload_pages") or {}).get(number)
+    if not isinstance(payload, dict) or not payload:
+        return None
+    payload = dict(payload)
+    payload["ready"] = True
+    payload["status"] = "ready"
+    return payload
+
+
+def _rebuild_job_index(
+    job_id: str,
+    job_dir: Path,
+    payload_pages: Dict[int, Dict[str, Any]],
+    ready_pages: Sequence[int],
+    source_pdf: str,
+) -> Optional[Path]:
+    """Re-run ``build_preview_index`` for the pages that are ready so far."""
+
+    index_pages = []
+    for number in ready_pages:
+        payload = payload_pages.get(int(number)) or {}
+        index_pages.append(
+            {
+                "page": int(number),
+                "label": f"page_{int(number):02d}",
+                "stats": payload.get("stats") or {},
+            }
+        )
+    if not index_pages:
+        return None
+    try:
+        index_path = build_preview_index(
+            job_dir,
+            index_pages,
+            source_pdf=source_pdf,
+            title=f"Hybrid PDF Plotter · {job_id} · 写前预览总览",
+        )
+    except Exception:  # pragma: no cover - index regeneration is best effort
+        return None
+    with _JOB_LOCK:
+        entry = _JOB_REGISTRY.get(str(job_id))
+        if entry is not None:
+            entry["index_path"] = str(index_path)
+    return index_path
+
+
+def _convert_job_page(
+    job_id: str, job: Dict[str, Any], page_number: int
+) -> Dict[str, Any]:
+    """Convert + preview one page of an existing job and register the result."""
+
+    number = int(page_number)
+    pdf_path = Path(str(job.get("pdf_path") or ""))
+    if not pdf_path.is_file():
+        raise HTTPException(
+            status_code=404, detail="源 PDF 文件不存在，无法按需解析该页"
+        )
+    job_dir = _job_directory(job_id)
+    config = job.get("config")
+    if not isinstance(config, PipelineConfig):
+        config = load_pipeline_config()
+    machine = _machine_from_state(job.get("machine"))
+    overlays = list(job.get("manual_overlays") or [])
+
+    results = convert_pdf(
+        pdf_path,
+        job_dir,
+        config,
+        machine,
+        pages=[number],
+        workers=1,
+        manual_overlays=overlays or None,
+    )
+    if not results:
+        raise HTTPException(status_code=500, detail=f"第 {number} 页按需解析未生成结果")
+    result = results[0]
+    sim, paths = _preview_result(job_dir, pdf_path, machine, result)
+    registry_page, payload_page = _page_records(job_id, result, sim, paths)
+
+    with _JOB_LOCK:
+        entry = _JOB_REGISTRY.get(str(job_id))
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"任务不存在或已过期：{job_id}")
+        pages = list(entry.get("pages") or [])
+        replaced = False
+        for index, item in enumerate(pages):
+            if int(item.get("page", -1)) == number:
+                pages[index] = registry_page
+                replaced = True
+                break
+        if not replaced:
+            pages.append(registry_page)
+        pages.sort(key=lambda item: int(item.get("page", 0)))
+        entry["pages"] = pages
+        stored_payloads = dict(entry.get("payload_pages") or {})
+        stored_payloads[number] = payload_page
+        entry["payload_pages"] = stored_payloads
+        ready = sorted(
+            {int(p) for p in (entry.get("ready_pages") or [])} | {number}
+        )
+        entry["ready_pages"] = ready
+        entry["pending_pages"] = [
+            int(p) for p in (entry.get("pending_pages") or []) if int(p) != number
+        ]
+        entry["updated"] = datetime.now().isoformat(timespec="seconds")
+        snapshot_payloads = dict(stored_payloads)
+        snapshot_ready = list(ready)
+        source_pdf = str(entry.get("source_pdf") or pdf_path.name)
+
+    _rebuild_job_index(job_id, job_dir, snapshot_payloads, snapshot_ready, source_pdf)
+    return payload_page
+
+
+def _ensure_job_page_ready(job_id: str, page_number: int) -> Dict[str, Any]:
+    """Return the full payload of one page, converting it on demand if needed.
+
+    A per-page lock guarantees that concurrent on-demand requests and the
+    background pre-conversion worker never convert the same page twice.
+    """
+
+    number = int(page_number)
+    job = _get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"任务不存在或已过期：{job_id}")
+
+    known = {int(item.get("page", -1)) for item in (job.get("pages") or [])}
+    if number not in known:
+        raise HTTPException(
+            status_code=404, detail=f"任务 {job_id} 中不存在第 {number} 页"
+        )
+
+    payload = _ready_page_payload(job, number)
+    if payload is not None:
+        return payload
+
+    lock = _job_page_lock(job_id, number)
+    if lock is None:
+        raise HTTPException(status_code=404, detail=f"任务不存在或已过期：{job_id}")
+    with lock:
+        current = _get_job(job_id)
+        if current is None:
+            raise HTTPException(
+                status_code=404, detail=f"任务不存在或已过期：{job_id}"
+            )
+        payload = _ready_page_payload(current, number)
+        if payload is not None:
+            return payload
+        return _convert_job_page(job_id, current, number)
+
+
+async def _ensure_pending_job_page(
+    job_id: str, job: Dict[str, Any], page_number: int
+) -> None:
+    """Make sure ``page_number`` is converted before a downstream action runs."""
+
+    if not job.get("lazy_pages"):
+        return
+    pending = {int(p) for p in (job.get("pending_pages") or [])}
+    if int(page_number) in pending:
+        await run_in_threadpool(_ensure_job_page_ready, job_id, int(page_number))
+
+
+def _prefetch_lazy_pages(job_id: str) -> None:
+    """Background daemon: pre-convert remaining lazy pages concurrently."""
+
+    failed: Set[int] = set()
+    while True:
+        with _JOB_LOCK:
+            job = _JOB_REGISTRY.get(str(job_id))
+            if job is None or not job.get("lazy_pages"):
+                return
+            pending = [
+                int(p) for p in (job.get("pending_pages") or []) if int(p) not in failed
+            ]
+        if not pending:
+            return
+        max_workers = min(3, len(pending))
+
+        def _work(number: int) -> None:
+            with _JOB_LOCK:
+                cur = _JOB_REGISTRY.get(str(job_id))
+                if cur is None or not cur.get("lazy_pages"):
+                    return
+                still = number in {int(p) for p in (cur.get("pending_pages") or [])}
+            if not still:
+                return
+            try:
+                _ensure_job_page_ready(job_id, number)
+            except HTTPException:
+                failed.add(number)
+            except Exception:  # pragma: no cover - never spin forever on one bad page
+                failed.add(number)
+
+        if max_workers <= 1:
+            for number in pending:
+                _work(number)
+        else:
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                list(pool.map(_work, pending))
+
+
+def _spawn_lazy_prefetch(job_id: str) -> None:
+    thread = threading.Thread(
+        target=_prefetch_lazy_pages,
+        args=(job_id,),
+        name=f"lazy-{str(job_id)[-12:]}",
+        daemon=True,
+    )
+    thread.start()
+
+
+def _run_lazy_convert_job(
+    job_dir: Path,
+    pdf_path: Path,
+    config: PipelineConfig,
+    machine: MachineProfile,
+    target_pages: Sequence[int],
+    convert_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+    preview_progress: Optional[Callable[[int, int, int, str], None]] = None,
+    manual_overlays: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Convert page 1 immediately, register the rest as pending, prefetch in background."""
+
+    target = [int(number) for number in target_pages]
+    first_page = target[0]
+    remaining = target[1:]
+
+    convert_range: Tuple[float, float] = (
+        (0.0, 70.0) if preview_progress is not None else (0.0, 100.0)
+    )
+    results = convert_pdf(
+        pdf_path,
+        job_dir,
+        config,
+        machine,
+        pages=[first_page],
+        workers=1,
+        progress_callback=convert_progress,
+        progress_range=convert_range,
+        manual_overlays=manual_overlays,
+    )
+    if not results:
+        raise RuntimeError(f"首屏第 {first_page} 页未生成结果")
+    result = results[0]
+    if preview_progress is not None:
+        preview_progress(0, 1, result.page_number, "start")
+    sim, paths = _preview_result(job_dir, pdf_path, machine, result)
+    registry_page, payload_page = _page_records(job_dir.name, result, sim, paths)
+    if preview_progress is not None:
+        preview_progress(0, 1, result.page_number, "done")
+
+    registry_pages: List[Dict[str, Any]] = [registry_page]
+    payload_pages: Dict[int, Dict[str, Any]] = {int(first_page): payload_page}
+    for number in remaining:
+        width_mm, height_mm = _pdf_page_size_mm(pdf_path, number)
+        registry_pages.append(_pending_registry_page(number, width_mm, height_mm))
+        payload_pages[int(number)] = _pending_payload_page(
+            job_dir.name, number, width_mm, height_mm
+        )
+
+    index_path = build_preview_index(
+        job_dir,
+        [{"page": first_page, "stats": sim.metrics}],
+        source_pdf=str(pdf_path),
+        title=f"Hybrid PDF Plotter · {pdf_path.name} · 写前预览总览",
+    )
+    page_locks = {int(number): threading.Lock() for number in target}
+    _register_job(
+        job_dir.name,
+        registry_pages,
+        machine=machine,
+        source_pdf=str(pdf_path),
+        kind="pdf",
+        pdf_path=pdf_path,
+        index_path=index_path,
+        config=config,
+        manual_overlays=manual_overlays,
+        lazy_pages=True,
+        total_pages=len(target),
+        ready_pages=[first_page],
+        pending_pages=remaining,
+        page_locks=page_locks,
+        payload_pages=payload_pages,
+    )
+    _spawn_lazy_prefetch(job_dir.name)
+    return {
+        "ok": True,
+        "job": job_dir.name,
+        "pages": [payload_pages[int(number)] for number in target],
+        "index_url": _file_url(job_dir.name, index_path),
+        "source_pdf": pdf_path.name,
+        "machine": machine.to_dict(),
+        "lazy_pages": True,
+        "total_pages": len(target),
+        "ready_pages": [first_page],
+        "pending_pages": list(remaining),
     }
 
 
@@ -1021,6 +1551,7 @@ def _run_convert_task(
     pages: Optional[Sequence[int]],
     font_name: str,
     manual_overlays: Optional[List[Dict[str, Any]]] = None,
+    lazy_pages: bool = False,
 ) -> None:
     """Background thread: PDF conversion 0-70%, previews 70-100%."""
 
@@ -1069,6 +1600,39 @@ def _run_convert_task(
                 message=message,
                 page_number=page_number,
             )
+
+        target_pages = _resolve_target_pages(pdf_path, pages)
+        if lazy_pages and len(target_pages) >= 2:
+            # First-page-first: page 1 is converted right here (1-2 s), the rest
+            # is registered as pending and pre-converted by a daemon thread.
+            result = _run_lazy_convert_job(
+                job_dir,
+                pdf_path,
+                config,
+                machine,
+                target_pages,
+                convert_progress=on_convert,
+                preview_progress=on_preview,
+                manual_overlays=manual_overlays,
+            )
+            result["font"] = font_name
+            first_page = int(target_pages[0])
+            _update_convert_task(
+                task_id,
+                status="done",
+                percent=100.0,
+                current_page=1,
+                total_pages=len(target_pages),
+                stage="done",
+                page_number=first_page,
+                message=(
+                    f"第 {first_page} 页已就绪（共 {len(target_pages)} 页）："
+                    "其余页面正在后台预转换。"
+                ),
+                result=result,
+                error=None,
+            )
+            return
 
         result = _run_convert_job(
             job_dir,
@@ -1464,11 +2028,17 @@ async def api_convert_async(
     origin_reference: Optional[str] = Form(default=None),
     content_scale: Optional[float] = Form(default=None),
     manual_overlays: str = Form(default=""),
+    lazy_pages: bool = Form(default=False),
 ) -> JSONResponse:
     """Queue the exact same conversion as ``POST /api/convert`` in a thread.
 
     The synchronous endpoint above is untouched; this one returns immediately
     with a ``task_id`` that ``GET /api/convert_status/{task_id}`` can poll.
+
+    ``lazy_pages=true`` enables the first-page-first mode: multi-page PDFs open
+    page 1 in 1-2 s while the remaining pages are pre-converted in the
+    background and can be pulled on demand via
+    ``POST /api/job/{job_id}/ensure_page/{page}``.
     """
 
     use_sample = _truthy(sample)
@@ -1525,7 +2095,9 @@ async def api_convert_async(
 
         task_id = _new_convert_task(
             job_dir.name,
-            len(page_numbers) if page_numbers else _pdf_page_count(pdf_path),
+            len(page_numbers)
+            if page_numbers
+            else _pdf_page_count(pdf_path),
         )
         thread = threading.Thread(
             target=_run_convert_task,
@@ -1539,6 +2111,7 @@ async def api_convert_async(
                 font_name,
                 overlays,
             ),
+            kwargs={"lazy_pages": bool(lazy_pages)},
             name=f"convert-{task_id[:8]}",
             daemon=True,
         )
@@ -1819,6 +2392,17 @@ def _remap_job_pages(
             legacy_path = job_dir / f"{label}_layers.json"
             layers_path = str(legacy_path) if legacy_path.is_file() else ""
         if not layers_path or not Path(layers_path).is_file():
+            if bool(page.get("ready", True)) is False and not str(
+                page.get("gcode_path") or ""
+            ):
+                # Lazy pending page: keep it pending instead of failing the
+                # whole axis re-map for pages the user has not opened yet.
+                registry_pages.append(dict(page))
+                existing = (job.get("payload_pages") or {}).get(number)
+                if isinstance(existing, dict) and existing:
+                    payload_pages.append(dict(existing))
+                index_pages.append({"page": number, "label": label, "stats": {}})
+                continue
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -1911,7 +2495,7 @@ def _remap_job_pages(
         source_pdf=source_pdf_name,
         title=f"Hybrid PDF Plotter · {job_id} · 重新映射后预览",
     )
-    _update_registered_job(job_id, registry_pages, machine)
+    _update_registered_job(job_id, registry_pages, machine, payload_pages)
     return {
         "ok": True,
         "job": job_id,
@@ -2072,6 +2656,8 @@ def _update_job_page_elements(
         "bounds": dict(sim.metrics.get("bounds_xy", {})),
         "ink_bounds": dict(sim.metrics.get("ink_bounds", {})),
         "estimated_sec": float(sim.metrics.get("estimated_time_sec", 0.0)),
+        "ready": True,
+        "status": "ready",
     }
     pages[page_idx] = updated_reg_page
 
@@ -2143,6 +2729,8 @@ async def api_job_elements(job_id: str, page: int = 1) -> JSONResponse:
     job = _get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"任务不存在或已过期：{job_id}")
+    # A lazily-pending page must be parsed before its elements can be listed.
+    await _ensure_pending_job_page(job_id, job, int(page))
     job_dir = _job_directory(job_id)
     doc = _read_page_elements(job_dir, int(page))
     return JSONResponse(
@@ -2154,6 +2742,66 @@ async def api_job_elements(job_id: str, page: int = 1) -> JSONResponse:
             "width_mm": doc.get("width_mm"),
             "height_mm": doc.get("height_mm"),
             "elements": doc.get("elements", []),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/job/{job_id}/ensure_page/{page_number}")
+async def api_job_ensure_page(job_id: str, page_number: int) -> JSONResponse:
+    """Convert + preview one lazily-pending page on demand (priority parse)."""
+
+    payload = await run_in_threadpool(_ensure_job_page_ready, job_id, int(page_number))
+    job = _get_job(job_id) or {}
+    return JSONResponse(
+        {
+            "ok": True,
+            "job": job_id,
+            "page": payload,
+            "ready_pages": [int(p) for p in (job.get("ready_pages") or [])],
+            "pending_pages": [int(p) for p in (job.get("pending_pages") or [])],
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/job/{job_id}/pages_status")
+async def api_job_pages_status(job_id: str) -> JSONResponse:
+    """Lightweight per-page readiness so the UI can reflect background progress."""
+
+    job = _get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"任务不存在或已过期：{job_id}")
+    ready = [int(p) for p in (job.get("ready_pages") or [])]
+    pending = [int(p) for p in (job.get("pending_pages") or [])]
+    payloads = job.get("payload_pages") or {}
+    pages: Dict[str, Any] = {}
+    for item in job.get("pages") or []:
+        number = int(item.get("page", -1))
+        if number <= 0:
+            continue
+        if number in pending and number not in ready:
+            pages[str(number)] = {
+                "page": number,
+                "ready": False,
+                "status": "pending",
+            }
+            continue
+        payload = payloads.get(number)
+        pages[str(number)] = (
+            dict(payload)
+            if isinstance(payload, dict) and payload
+            else {"page": number, "ready": True, "status": "ready"}
+        )
+    return JSONResponse(
+        {
+            "ok": True,
+            "job": job_id,
+            "total_pages": int(job.get("total_pages") or len(pages)),
+            "lazy_pages": bool(job.get("lazy_pages")),
+            "ready_pages": ready,
+            "pending_pages": pending,
+            "pages": pages,
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -3444,6 +4092,20 @@ async def api_device_send(request: Request) -> Dict[str, Any]:
                         status_code=404, detail=f"任务不存在或已过期：{job_id}"
                     )
                 selected = _select_job_pages(job["pages"], pages_spec)
+                # Lazily-pending pages must exist on disk before G-code streams.
+                waiting = [
+                    int(item.get("page"))
+                    for item in selected
+                    if item.get("ready") is False
+                    or not str(item.get("gcode_path") or "").strip()
+                ]
+                if waiting:
+                    for number in dict.fromkeys(waiting):
+                        await run_in_threadpool(
+                            _ensure_job_page_ready, job_id, int(number)
+                        )
+                    refreshed = _get_job(job_id) or job
+                    selected = _select_job_pages(refreshed["pages"], pages_spec)
                 pages = [
                     {
                         "label": item["label"],
@@ -5897,6 +6559,7 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     fd.append('origin_reference', originRefValue());
     fd.append('content_scale', String(contentScaleValue()));
     fd.append('manual_overlays', JSON.stringify(OVERLAYS));
+    fd.append('lazy_pages', 'true');
     return fd;
   }
 
@@ -5991,11 +6654,131 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
     return new Promise(function(resolve){ setTimeout(resolve, ms); });
   }
 
+  let LAZY_POLL_TIMER = null;
+  let LAZY_ENSURING_PAGE = null;
+
+  function stopLazyPagesPoll(){
+    if (LAZY_POLL_TIMER){
+      clearInterval(LAZY_POLL_TIMER);
+      LAZY_POLL_TIMER = null;
+    }
+  }
+
+  function refreshPageTabsOnly(){
+    const tabs = $('pageTabs');
+    if (!tabs || !selected.length) return;
+    tabs.innerHTML = selected.map((p, i) => {
+      const pending = (p && p.ready === false);
+      const label = "第 " + p.page + " 页" + (pending ? " · 解析中…" : "");
+      return "<button class='tab " + (i===pageIndex?"active":"") +
+        (pending ? " pending" : "") + "' data-page='" + i + "'>" + label + "</button>";
+    }).join("");
+    tabs.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => {
+      const targetIdx = parseInt(btn.dataset.page, 10);
+      if (isNaN(targetIdx) || !selected[targetIdx]) return;
+      pageIndex = targetIdx;
+      LIVE_JOB_ID = ""; LIVE_PAGE = null; LIVE_TRACE = null;
+      if (selected[targetIdx].ready === false){
+        ensurePageReady(targetIdx);
+      } else {
+        renderPage();
+      }
+    }));
+  }
+
+  async function ensurePageReady(targetIdx){
+    const target = selected[targetIdx];
+    if (!target || !CURRENT_JOB) return;
+    if (target.ready !== false){
+      renderPage();
+      return;
+    }
+    const pageNum = target.page;
+    LAZY_ENSURING_PAGE = pageNum;
+    refreshPageTabsOnly();
+    setMsg("⏳ 正在优先解析第 " + pageNum + " 页…", "ok");
+    try {
+      const resp = await api(
+        '/api/job/' + encodeURIComponent(CURRENT_JOB) + '/ensure_page/' + encodeURIComponent(pageNum),
+        {method: 'POST'}
+      );
+      if (resp && resp.page && selected[targetIdx] && selected[targetIdx].page === pageNum){
+        selected[targetIdx] = Object.assign({ready: true, status: 'ready'}, resp.page);
+      }
+      if (LAZY_ENSURING_PAGE === pageNum){
+        LAZY_ENSURING_PAGE = null;
+      }
+      const pendingCount = Array.isArray(resp && resp.pending_pages) ? resp.pending_pages.length : 0;
+      if (pendingCount === 0){
+        stopLazyPagesPoll();
+        setMsg("全部 " + selected.length + " 页解析完成。", "ok");
+      } else {
+        setMsg("第 " + pageNum + " 页已就绪（其余 " + pendingCount + " 页后台预解析中）。", "ok");
+      }
+      if (pageIndex === targetIdx){
+        renderPage();
+      } else {
+        refreshPageTabsOnly();
+      }
+    } catch (err){
+      if (LAZY_ENSURING_PAGE === pageNum) LAZY_ENSURING_PAGE = null;
+      setMsg("第 " + pageNum + " 页解析失败：" + ((err && err.message) ? err.message : String(err)), "err");
+      refreshPageTabsOnly();
+    }
+  }
+
+  function startLazyPagesPoll(jobId){
+    stopLazyPagesPoll();
+    if (!jobId) return;
+    LAZY_POLL_TIMER = setInterval(async function(){
+      if (!CURRENT_JOB || CURRENT_JOB !== jobId){
+        stopLazyPagesPoll();
+        return;
+      }
+      const hasPending = selected.some((p) => p && p.ready === false);
+      if (!hasPending){
+        stopLazyPagesPoll();
+        return;
+      }
+      try {
+        const data = await api('/api/job/' + encodeURIComponent(jobId) + '/pages_status');
+        if (!data || !data.ok || CURRENT_JOB !== jobId) return;
+        const map = data.pages || {};
+        let changed = false;
+        for (let i = 0; i < selected.length; i++){
+          const cur = selected[i];
+          if (!cur) continue;
+          const fresh = map[String(cur.page)];
+          if (fresh && fresh.ready !== false && cur.ready === false){
+            selected[i] = Object.assign({ready: true, status: 'ready'}, fresh);
+            changed = true;
+          }
+        }
+        const pendingCount = Array.isArray(data.pending_pages) ? data.pending_pages.length : 0;
+        if (changed){
+          if (selected[pageIndex] && selected[pageIndex].ready !== false && LAZY_ENSURING_PAGE === selected[pageIndex].page){
+            LAZY_ENSURING_PAGE = null;
+            renderPage();
+          } else {
+            refreshPageTabsOnly();
+          }
+        }
+        if (pendingCount === 0){
+          stopLazyPagesPoll();
+          setMsg("全部 " + selected.length + " 页解析完成。", "ok");
+        }
+      } catch (_err){
+        // Ignore transient poll errors while background prefetch runs.
+      }
+    }, 1500);
+  }
+
   async function pollConvertStatus(taskId){
     while (CONVERT_BUSY && CONVERT_TASK_ID === taskId){
       const data = await api('/api/convert_status/' + encodeURIComponent(taskId));
       renderConvertProgress(data);
       if (data.status === 'done'){
+        stopLazyPagesPoll();
         const result = data.result || {};
         selected = result.pages || [];
         CURRENT_JOB = result.job || CURRENT_JOB;
@@ -6014,8 +6797,16 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
         viewName = "paper";
         $('empty').style.display = 'none';
         $('content').style.display = 'block';
-        setMsg("生成完成：" + selected.length + " 页，字库「" +
-          (result.font || '') + "」 · " + (result.axis_status || axisStatus()), "ok");
+        const pendingPages = Array.isArray(result.pending_pages) ? result.pending_pages : [];
+        if (result.lazy_pages && pendingPages.length > 0){
+          setMsg("第 " + selected[0].page + " 页已就绪（共 " + selected.length +
+            " 页，其余 " + pendingPages.length + " 页后台预解析中，点击任意页可优先解析） · 字库「" +
+            (result.font || '') + "」", "ok");
+          startLazyPagesPoll(CURRENT_JOB);
+        } else {
+          setMsg("生成完成：" + selected.length + " 页，字库「" +
+            (result.font || '') + "」 · " + (result.axis_status || axisStatus()), "ok");
+        }
         renderPage();
         return;
       }
@@ -6722,16 +7513,14 @@ body{overflow:visible!important;height:auto!important;min-height:100vh}
   function renderPage(){
     if (!selected.length) return;
     const page = selected[pageIndex];
+    refreshPageTabsOnly();
+    if (!page || page.ready === false || !page.stats || !page.files){
+      if (page && page.ready === false && LAZY_ENSURING_PAGE !== page.page){
+        ensurePageReady(pageIndex);
+      }
+      return;
+    }
     const stats = page.stats;
-    // page tabs
-    $('pageTabs').innerHTML = selected.map((p, i) =>
-      "<button class='tab " + (i===pageIndex?"active":"") + "' data-page='" + i + "'>第 " + p.page + " 页</button>"
-    ).join("");
-    $('pageTabs').querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => {
-      pageIndex = parseInt(btn.dataset.page, 10);
-      LIVE_JOB_ID = ""; LIVE_PAGE = null; LIVE_TRACE = null;
-      renderPage();
-    }));
     // badges
     const oob = stats.out_of_bounds_segments > 0;
     const axis = stats.axis_status || axisStatus();

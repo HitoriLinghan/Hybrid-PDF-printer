@@ -788,7 +788,12 @@ class ImageConfig:
 @dataclass
 class FormulaConfig:
     enabled: bool = True
-    render_dpi: int = 350
+    render_dpi: int = 220
+    # When True, short single-line inline math clusters that sit on Chinese
+    # prose lines are left to the handwriting (.tfont) path instead of being
+    # re-traced from a page raster.  Structural formulas (fractions, radicals,
+    # matrices, display equations) are never offloaded.
+    offload_simple_inline: bool = True
     binary_threshold: float = 0.68
     cluster_pad_mm: float = 2.0
     merge_gap_mm: float = 5.0
@@ -859,6 +864,9 @@ class OutputConfig:
     export_svg: bool = True
     export_gcode: bool = True
     export_stats: bool = True
+    # 0 = auto (min(4, cpu//2, page_count)), 1 = sequential, >= 2 = worker cap.
+    # Only used for multi-page conversions; single-page output is unchanged.
+    parallel_workers: int = 0
 
 
 @dataclass

@@ -222,6 +222,22 @@ def trace_skeleton(
     return polylines
 
 
+def _numpy_erosion_boundary(binary: np.ndarray) -> np.ndarray:
+    """Pure-NumPy 3x3 erosion boundary fallback for :func:`skeletonize_and_trace`.
+
+    Used only when neither ``skimage.morphology.skeletonize`` nor
+    ``scipy.ndimage.binary_erosion`` can be imported (e.g. a broken/BLAS-less
+    SciPy DLL stack).  ``binary - erode(binary)`` keeps the outermost dark
+    pixel ring, which the tracer turns into usable monoline contours.
+    """
+    padded = np.pad(binary.astype(bool), 1, mode="constant", constant_values=False)
+    rows, cols = binary.shape
+    eroded = np.ones((rows, cols), dtype=bool)
+    for dy, dx in _NEIGHBOUR_OFFSETS:
+        eroded &= padded[1 + dy : 1 + dy + rows, 1 + dx : 1 + dx + cols]
+    return binary.astype(bool) & ~eroded
+
+
 def skeletonize_and_trace(
     image: np.ndarray,
     to_world: Callable[[float, float], Point],
@@ -238,10 +254,17 @@ def skeletonize_and_trace(
         from skimage.morphology import skeletonize as sk_skeletonize
 
         skeleton = sk_skeletonize(binary)
-    except Exception:  # pragma: no cover
-        from scipy.ndimage import binary_erosion
+    except Exception:  # pragma: no cover - optional dependency chain
+        try:
+            from scipy.ndimage import binary_erosion
 
-        skeleton = binary & ~binary_erosion(binary)
+            skeleton = binary & ~binary_erosion(binary)
+        except Exception:
+            # Pure-NumPy fallback: 3x3 erosion used as a boundary detector.
+            # It keeps the outermost dark ring (a "thin" approximation of the
+            # ink boundary) and never raises, so a host without a working
+            # scikit-image / SciPy DLL stack still gets usable strokes.
+            skeleton = _numpy_erosion_boundary(binary)
     return trace_skeleton(
         skeleton,
         to_world,

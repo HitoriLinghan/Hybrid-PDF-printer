@@ -260,6 +260,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
     print(
         f"[convert] font={Path(config.fonts.primary_font).name} pages={pages or 'all'} "
         f"preview={'off' if args.no_preview else 'on'} axes=[{machine.axis_status}]"
+        f" workers={getattr(args, 'workers', None) if getattr(args, 'workers', None) is not None else 'auto'}"
     )
 
     progress = _ConvertProgressPrinter()
@@ -274,6 +275,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
         pages=pages,
         progress_callback=progress.update,
         progress_range=(0.0, 100.0) if args.no_preview else (0.0, 70.0),
+        workers=getattr(args, "workers", None),
     )
     previewer = GCodePreviewer(machine)
     index_pages: List[Dict[str, Any]] = []
@@ -952,6 +954,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     convert.add_argument(
         "--no-preview", action="store_true", help="skip all M3 preview artefacts"
+    )
+    convert.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="multi-page parallel workers: 0 = auto (min(4, cpu//2, pages)), "
+        "1 = sequential in-process, N >= 2 = worker cap (default: config value, auto)",
     )
     _add_axis_arguments(convert)
     _add_speed_arguments(convert)

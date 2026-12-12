@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from .gcode_generator import GCodeGenerator
-from .gcode_previewer import GCodePreviewer, build_preview_index
 from .handwrite_engine import HandwritingEngine, is_cjk
 from .models import (
     FontConfig,
@@ -709,6 +708,11 @@ def convert_text(
 
     # -- previews ---------------------------------------------------------
     if render_previews and results:
+        # Imported lazily: ``gcode_previewer`` needs Pillow, and this module is
+        # imported by ``pdf_pipeline`` which must stay importable on hosts where
+        # ``PIL._imaging`` cannot be loaded (e.g. a tight Windows VM).
+        from .gcode_previewer import GCodePreviewer, build_preview_index
+
         previewer = GCodePreviewer(machine)
         index_pages: List[Dict[str, Any]] = []
         total = len(results)
