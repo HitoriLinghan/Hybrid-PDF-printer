@@ -1,0 +1,48 @@
+NOTICE
+
+Hybrid PDF Printer
+Copyright (c) 2026 HitoriLinghan
+
+The repository's primary project code is covered by the
+Hybrid PDF Printer Source-Available License 1.0 (PSAL-1.0), as provided in
+LICENSE.
+
+This file does not relicense any third-party component. Third-party software
+remains governed by its original license and copyright notices.
+
+THIRD-PARTY DEPENDENCY REVIEW
+
+The project declares the following third-party dependencies in
+requirements.txt:
+
+- numpy
+- opencv-python-headless
+- scikit-image
+- scipy
+- PyMuPDF
+- Pillow
+- PyYAML
+- matplotlib
+- svgwrite
+- pytest
+- FastAPI
+- Uvicorn
+- python-multipart
+- HTTPX
+- FontTools
+- ezdxf
+- pySerial
+- WebSockets
+- vendor/CNCDraw (declared as an editable dependency)
+
+NEEDS LEGAL REVIEW: Verify the exact license and notice obligations for each
+installed dependency and release-time bundle. In particular, the current
+repository does not contain the resolved contents or license file for
+vendor/CNCDraw, and the Fonts, images, generated assets, and any bundled sample
+content must also be reviewed for their individual rights.
+
+CONTRIBUTOR NOTICE
+
+Individual contributors retain copyright in their own contributions unless
+they sign a separate written agreement. Contributions are not intended to
+expand or replace third-party licenses.
