@@ -261,3 +261,9 @@ A：预览直接反解析最终 G-code，逻辑与真机一致；差异多半来
 1. 首次连接真实 GRBL 写字机前，建议先用 `mock:grbl` 演练点动、巡边与发送流程，并关闭其他占用串口的软件。
 2. 修改 `flip_x` / `flip_y` / `swap_xy` 后，请先用小步长点动（`1 mm`）确认运动方向，再点击「抬笔走框巡边」核对落笔边界。
 3. 如遇异常，请立刻点击 Web 界面 **「■ 急停 (E-Stop)」** 或在 CLI 按 `Ctrl+C`，程序将下发 GRBL Soft Reset (`0x18`)、解锁并安全抬笔。
+
+---
+
+## 📜 许可证
+
+本项目采用 [GNU Affero General Public License v3](./LICENSE)（AGPL-3.0）。
