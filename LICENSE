@@ -1,0 +1,257 @@
+Hybrid PDF Printer Source-Available License 1.0
+(PSAL-1.0)
+
+Custom Source-Available License - Not OSI Approved
+
+Copyright (c) 2026 HitoriLinghan
+
+This license is a custom license. It is not the GNU Affero General Public
+License, the GNU General Public License, or any other standard license, and
+its terms may not be inferred from the name or text of another license.
+
+NEEDS LEGAL REVIEW: The Project Owner should obtain applicable legal review
+before formally publishing or commercially enforcing this license.
+
+1. Definitions
+
+"Project" means Hybrid PDF Printer and the files distributed with this license
+that are owned or controlled by the Copyright Holder, including source code,
+documentation, configuration examples, and binaries. It does not include
+third-party components that retain their own licenses.
+
+"Copyright Holder" means HitoriLinghan, unless a written notice identifies
+another holder for a particular portion of the Project.
+
+"You" means the individual or legal entity exercising rights under this
+license.
+
+"Commercial Distribution" means making, offering, selling, or charging for
+access to copies or packaged forms of the Project as a stand-alone product or
+as a product whose primary commercial value is the Project or a rebranded,
+renamed, or otherwise repackaged form of the Project.
+
+"Commercial Service" means providing Installation, Deployment,
+Configuration, Maintenance, Technical Support, Troubleshooting, Consulting,
+Custom Development, Integration, training, or other professional services
+whose fee is primarily compensation for labor or professional work rather than
+for copies or access to the Project itself.
+
+"Internal Use" means use by You or on behalf of Your organization, solely by
+Your personnel or contractors acting for Your organization, and not making the
+Project or a substantially repackaged form of it available to the public or
+third-party customers as a product.
+
+"Public Source Distribution" means making source code or modified source code
+available to other people, regardless of whether there is a fee.
+
+2. Limited Permission
+
+Subject to this license and the restrictions below, the Copyright Holder
+grants You a worldwide, non-exclusive, royalty-free, non-transferable license
+to:
+
+a. download, use, execute, and copy the Project for personal use;
+b. read, study, and analyze the source code;
+c. modify the source code for personal use or Internal Use;
+d. make non-commercial copies for personal, educational, research, or
+   community-sharing purposes;
+e. publish or share modifications non-commercially, subject to Section 5;
+f. provide or obtain Commercial Services as described in Section 3; and
+g. use the Project in a Commercial Service without that service being
+   classified as Commercial Distribution solely because a fee is charged.
+
+This section does not grant a right to Commercial Distribution.
+
+3. Permitted Commercial Services
+
+Commercial Services are permitted. This includes a third party charging a
+customer for Installation, Deployment, Configuration, Maintenance, Technical
+Support, Troubleshooting, Consulting, Custom Development, Integration,
+migration, operation, or training.
+
+Charging for labor, support, hosting operations, or customization does not by
+itself require written commercial redistribution authorization. However, fees
+must not be primarily for the sale, paid download, or paid access to copies of
+the Project itself.
+
+The following examples are allowed when they meet the other terms of this
+license:
+
+a. deploying the Project for a customer and providing configuration;
+b. maintaining or troubleshooting a customer's installation;
+c. developing customer-specific modifications or integrations;
+d. operating a customer's licensed deployment; and
+e. providing public or private hosting for which the primary value is the
+   service, operations, support, or custom work rather than a copy or mirror
+   of the Project.
+
+Public cloud hosting is not permission to sell, mirror, package, or otherwise
+Commercially Distribute the Project or a rebranded form of it. A clearly
+separate written authorization is required if the project's copy or packaging,
+instead of the service, is the primary paid value.
+
+4. Commercial Redistribution Prohibited
+
+Except for a separate written license or other written authorization signed by
+the Copyright Holder, You may not:
+
+a. sell or otherwise commercially distribute copies of the Project;
+b. make the Project or its source code, binaries, or installation packages the
+   primary value of a commercial product;
+c. sell a repackaged, rebranded, renamed, or logo-replaced version of the
+   Project;
+d. operate a paid download or paid mirror platform whose primary purpose is
+   distribution of the Project or substantially repackaged versions of it;
+e. commercially sublicense, lease, or rent copies or substantially repackaged
+   copies of the Project;
+f. present a substantially repackaged, renamed, or unofficial version as an
+   official or original Project release; or
+g. distribute the Project as a stand-alone commercial offering.
+
+A commercial customer may receive the Project only as reasonably necessary to
+receive the permitted Commercial Service or Internal Use. This does not
+authorize a customer-facing product or paid access centered on Project copies.
+
+5. Modifications, Derivative Works, and Source Sharing
+
+Personal modifications and Internal Use are permitted. Before Public Source
+Distribution, You must retain the original copyright and attribution notices
+and include this license or a complete reference to it. You may not describe a
+modified distribution as official or original, or remove, obscure, or alter
+the original authorship or license notices.
+
+Non-commercial Public Source Distribution is permitted, including distribution
+of modified source code, provided that:
+
+a. the distribution is not Commercial Distribution;
+b. Your modifications and Your separate contribution claims are clearly
+   distinguishable from the unmodified Project;
+c. you retain attribution and this license; and
+d. you do not present the distribution as an official release or imply
+   endorsement by the Copyright Holder.
+
+Publicly disclosing a patch or contribution does not grant rights to package
+that patch or a derivative work for commercial sale. Internal modifications
+remain a permitted Internal Use and do not require publication merely because
+they are used in a commercial service.
+
+Integration into a larger software system is permitted for Internal Use or
+Commercial Service. If such integration distributes the Project or material
+derivative versions to customers, third parties, or the public, the same
+Commercial Distribution restrictions apply. Mere linking or calling public
+APIs is not, by itself, deemed Commercial Distribution.
+
+Contributions remain subject to this license unless the Copyright Holder agrees
+in a separate signed writing. Nothing in this section requires a contributor
+to transfer copyright ownership.
+
+6. Attribution
+
+All reasonable copies and distributions must preserve copyright notices,
+license notices, and this section. You may add Your own copyright notice for
+Your separate contributions, but You may not remove or replace notices covering
+the Project.
+
+Where practical, a distribution should identify:
+
+a. "Hybrid PDF Printer";
+b. the Copyright Holder or original author notice;
+c. the PSAL-1.0 license and a link or copy of it; and
+d. whether the distribution is modified or unofficial.
+
+7. Trademarks and Branding
+
+This license does not grant any right to use the Project's names, logos,
+trademarks, trade dress, or brand identifiers except for nominative,
+factual compatibility or attribution statements that do not imply endorsement.
+
+You may not:
+
+a. use the official name or logo to represent an unofficial modified version;
+b. display the Project or Copyright Holder as Your commercial service provider
+   or the author of Your repackaged product;
+c. cause confusion as to sponsorship, affiliation, approval, or official
+   release status; or
+d. imply that Your modifications are official Project builds.
+
+You may make reasonable factual statements such as "we provide deployment,
+integration, or support for Hybrid PDF Printer" if they are true and do not
+suggest official affiliation.
+
+8. Third-Party Components
+
+This license does not alter the license of any third-party component. Those
+components remain under their respective licenses. In case of conflict between
+this license and a third-party component license, the third-party license
+controls only that component.
+
+You are responsible for identifying, retaining, and complying with notices and
+license conditions for third-party components and bundled assets.
+
+9. Termination
+
+Any right granted by this license terminates automatically if You materially
+breach it and fail to cure the breach within 30 days after receiving written
+notice of the breach.
+
+Upon termination, You must cease unauthorized distribution and remove
+unauthorized copies or repackaged versions in Your control where commercially
+reasonable. Your rights may be reinstated only by written permission or if the
+Copyright Holder publicly restores them. Sections concerning attribution,
+brand use, disclaimers, liability, and governing interpretation survive
+termination.
+
+The Copyright Holder may offer a separate written commercial license or
+authorization. No such authorization is implied by silence or by making
+Commercial Services available.
+
+10. No Trademark or Patent Grant
+
+Except for the limited rights expressly stated above, this license does not
+grant trademark, trade dress, patent, or other intellectual property rights.
+Copyright rights expressly granted in Section 2 do not imply ownership of
+anything else.
+
+11. Disclaimer of Warranty
+
+THE PROJECT IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR
+A PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. YOU USE THE PROJECT AT YOUR
+OWN RISK.
+
+12. Limitation of Liability
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER AND
+CONTRIBUTORS SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR ANY LOSS OF PROFITS, DATA,
+GOODWILL, OR USE, ARISING FROM OR RELATED TO THE PROJECT OR THIS LICENSE,
+EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, TOTAL LIABILITY FOR DIRECT
+DAMAGES ARISING FROM THE PROJECT OR THIS LICENSE SHALL NOT EXCEED THE AMOUNT,
+IF ANY, YOU PAID DIRECTLY TO THE COPYRIGHT HOLDER FOR THE PARTICULAR COPY OR
+WRITTEN AUTHORIZATION GIVING RISE TO THE CLAIM.
+
+Some jurisdictions do not allow some warranty or liability exclusions. In that
+event, the exclusion or limitation will apply only to the maximum extent
+allowed.
+
+13. Interpretation and Applicable Law
+
+This license should be interpreted to give effect to both the source-available
+permission and the restrictions on commercial resale and rebranding. Ambiguous
+terms should not be extended to prohibit ordinary professional services,
+Internal Use, factual compatibility statements, or non-commercial learning and
+sharing.
+
+No governing jurisdiction is specified. Applicable law and forum should be
+determined by applicable mandatory law and the terms of any separate written
+authorization. Project owners and users should obtain jurisdiction-specific
+legal advice for commercial use or enforcement.
+
+14. Entire Terms and Severability
+
+This license contains the complete terms for the rights it grants. It does not
+amend or replace any separate written commercial authorization. If a provision
+is unenforceable, it will be modified only to the minimum extent necessary to
+make it enforceable while preserving the parties' reasonable intent.
